@@ -1,5 +1,6 @@
 import { Component, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
@@ -9,14 +10,14 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { AgGridAngular } from 'ag-grid-angular';
 import { GridCellCopyDirective } from '../../../../shared/directives/grid-cell-copy.directive';
-import { CellValueChangedEvent, ColDef, GridApi, GridReadyEvent, IDatasource, IGetRowsParams } from 'ag-grid-community';
+import { CellValueChangedEvent, ColDef, GridApi, IRowNode, GridReadyEvent, IDatasource, IGetRowsParams } from 'ag-grid-community';
 import { forkJoin, of } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
 import { CardTraderApiService, SuggestedPrice } from '../../../../core/services/cardtrader-api.service';
 import { GridStateService } from '../../../../core/services/grid-state.service';
 import { TabManagerService } from '../../../../core/services/tab-manager.service';
 import { InventoryItem } from '../../../../core/models/inventory-item';
-import { PendingListingsService } from '../../../products/services/pending-listings.service';
+import { InventoryEditDto, PendingListingsService } from '../../../products/services/pending-listings.service';
 
 import { ImageCellRendererComponent } from '../../../../shared/components/image-cell-renderer/image-cell-renderer.component';
 import { ConditionCellRendererComponent } from '../../../../shared/components/condition-cell-renderer/condition-cell-renderer.component';
@@ -31,6 +32,7 @@ const LANGUAGES = ['English', 'Italian', 'Japanese', 'French', 'German', 'Spanis
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     MatButtonModule,
     MatIconModule,
     MatMenuModule,
@@ -243,6 +245,12 @@ export class InventoryListComponent implements OnInit {
   /** Modifiche in coda non ancora inviate a Card Trader. */
   pendingEditCount = 0;
 
+  /** Righe selezionate per le modifiche in blocco. */
+  selectedCount = 0;
+  bulkPrice: number | null = null;
+  bulkTag = '';
+  bulkBusy = false;
+
   /** Colonna della griglia → campo di ordinamento dell'API. */
   private readonly sortFields: Record<string, string> = {
     'blueprint.fixedProperties': 'collectorNumber',
@@ -289,6 +297,17 @@ export class InventoryListComponent implements OnInit {
       'row-pending-edit': (p: any) => !!p.data?._pendingEdit
     },
     stopEditingWhenCellsLoseFocus: true,
+
+    // Selezione per le modifiche in blocco; l'id tiene la selezione quando la griglia si ricarica
+    rowSelection: {
+      mode: 'multiRow' as const,
+      checkboxes: true,
+      headerCheckbox: false,
+      enableClickSelection: false
+    },
+    selectionColumnDef: { pinned: 'left' as const, width: 50 },
+    getRowId: (p: any) => String(p.data.id),
+    onSelectionChanged: () => { this.selectedCount = this.gridApi?.getSelectedNodes().length ?? 0; },
     onCellValueChanged: (e: CellValueChangedEvent) => this.onCellValueChanged(e)
   };
 
@@ -472,15 +491,7 @@ export class InventoryListComponent implements OnInit {
       return;
     }
 
-    this.pendingListingsService.queueInventoryEdit(item.id, {
-      quantity: item.quantity,
-      price: item.listingPrice ?? 0,
-      condition: item.condition ?? '',
-      language: item.language ?? '',
-      isFoil: item.isFoil,
-      isSigned: item.isSigned,
-      tag: item.tag
-    }).subscribe({
+    this.pendingListingsService.queueInventoryEdit(item.id, this.toEditDto(item)).subscribe({
       next: () => {
         if (!item._pendingEdit) this.pendingEditCount++;
         item._pendingEdit = true;
@@ -521,6 +532,83 @@ export class InventoryListComponent implements OnInit {
   private applySuggestedPrice(item: any, node: any, api: GridApi): void {
     if (!this.suggestedDiffers(item) || !this.canEdit(item)) return;
     node.setDataValue('listingPrice', Number(item._suggested.suggestedPrice));
+  }
+
+  /** Prezzo suggerito su tutte le selezionate dove è diverso da quello dell'inserzione. */
+  bulkApplySuggested(): void {
+    this.applyBulk(
+      item => this.suggestedDiffers(item) ? { listingPrice: Number((item as any)._suggested.suggestedPrice) } : null,
+      'suggerito applicato');
+  }
+
+  bulkSetPrice(): void {
+    const price = Number(this.bulkPrice);
+    if (!price || price <= 0) {
+      this.showSnackBar('Scrivi un prezzo maggiore di zero');
+      return;
+    }
+    this.applyBulk(item => Number(item.listingPrice) !== price ? { listingPrice: price } : null, `prezzo a €${price.toFixed(2)}`);
+  }
+
+  bulkSetTag(): void {
+    const tag = this.bulkTag.trim();
+    this.applyBulk(item => (item.tag ?? '') !== tag ? { tag: tag || undefined } : null, tag ? `tag ${tag}` : 'tag tolto');
+  }
+
+  clearSelection(): void {
+    this.gridApi?.deselectAll();
+  }
+
+  /**
+   * Applica una modifica alle righe selezionate e la mette in coda in un colpo solo.
+   * Le righe senza inserzione su Card Trader, o già con quel valore, si saltano.
+   */
+  private applyBulk(change: (item: InventoryItem) => Partial<InventoryItem> | null, label: string): void {
+    const nodes = this.gridApi.getSelectedNodes().filter(n => !!n.data);
+    const work: { node: IRowNode; data: InventoryItem }[] = [];
+    let skipped = 0;
+
+    for (const node of nodes) {
+      const patch = this.canEdit(node.data) ? change(node.data) : null;
+      if (!patch) { skipped++; continue; }
+      work.push({ node, data: { ...node.data, ...patch } });
+    }
+
+    if (work.length === 0) {
+      this.showSnackBar('Nessuna riga da cambiare fra le selezionate');
+      return;
+    }
+
+    const edits = work.map(w => ({ inventoryItemId: w.data.id, ...this.toEditDto(w.data) }));
+    this.bulkBusy = true;
+    this.pendingListingsService.queueInventoryEditsBulk(edits).subscribe({
+      next: () => {
+        this.bulkBusy = false;
+        for (const w of work) {
+          if (!(w.node.data as any)._pendingEdit) this.pendingEditCount++;
+          w.node.setData({ ...w.data, _pendingEdit: true } as InventoryItem);
+        }
+        this.gridApi.redrawRows({ rowNodes: work.map(w => w.node) });
+        const extra = skipped ? ` (${skipped} saltate)` : '';
+        this.snackBar.open(`${work.length} in coda: ${label}${extra}`, 'Chiudi', { duration: 4000 });
+      },
+      error: (err) => {
+        this.bulkBusy = false;
+        this.snackBar.open(err?.error?.message || 'Modifiche non salvate', 'Chiudi', { duration: 6000 });
+      }
+    });
+  }
+
+  private toEditDto(item: InventoryItem): InventoryEditDto {
+    return {
+      quantity: item.quantity,
+      price: item.listingPrice ?? 0,
+      condition: item.condition ?? '',
+      language: item.language ?? '',
+      isFoil: item.isFoil,
+      isSigned: item.isSigned,
+      tag: item.tag
+    };
   }
 
   /** Chiude l'inserzione su Card Trader subito, senza coda: lo stesso cestino di "Le mie inserzioni". */

@@ -44,6 +44,31 @@
     </div>
   </div>
 
+  <!-- Modifiche in blocco sulle righe selezionate: vanno in coda come quelle in cella -->
+  <div class="bulk-bar" *ngIf="selectedCount > 0">
+    <strong>{{ selectedCount }} {{ selectedCount === 1 ? 'selezionata' : 'selezionate' }}</strong>
+
+    <button mat-stroked-button (click)="bulkApplySuggested()" [disabled]="bulkBusy"
+      matTooltip="Dove il suggerito è diverso dal prezzo dell'inserzione">
+      <mat-icon>auto_fix_high</mat-icon>
+      Applica il suggerito
+    </button>
+
+    <span class="bulk-field">
+      €
+      <input type="number" min="0.01" step="0.01" placeholder="Prezzo" [(ngModel)]="bulkPrice"
+        (keyup.enter)="bulkSetPrice()">
+      <button mat-stroked-button (click)="bulkSetPrice()" [disabled]="bulkBusy">Imposta prezzo</button>
+    </span>
+
+    <span class="bulk-field">
+      <input type="text" placeholder="Tag (vuoto = toglie)" [(ngModel)]="bulkTag" (keyup.enter)="bulkSetTag()">
+      <button mat-stroked-button (click)="bulkSetTag()" [disabled]="bulkBusy">Imposta tag</button>
+    </span>
+
+    <button mat-button (click)="clearSelection()">Deseleziona</button>
+  </div>
+
   <!-- No loading spinner needed for infinite scroll, grid handles it -->
 
   <div class="ag-grid-container">

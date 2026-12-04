@@ -308,25 +308,89 @@ public class PendingListingsController : ControllerBase
         [FromBody] InventoryEditDto dto,
         CancellationToken cancellationToken = default)
     {
+        var (pending, error) = await StageInventoryEditAsync(inventoryItemId, dto, cancellationToken);
+        if (pending == null)
+        {
+            return BadRequest(Models.ApiResponse<PendingListing>.ErrorResult(error!));
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return Ok(Models.ApiResponse<PendingListing>.SuccessResult(pending, "Modifica aggiunta alla coda"));
+    }
+
+    /// <summary>
+    /// Modifiche in blocco dalla griglia Inventario (righe selezionate): stesse regole della
+    /// modifica singola, salvate tutte insieme. Se una riga non va, non si salva niente.
+    /// </summary>
+    [HttpPost("inventory-edit/bulk")]
+    public async Task<ActionResult<Models.ApiResponse<object>>> QueueInventoryEditsBulk(
+        [FromBody] List<InventoryEditBulkItemDto> edits,
+        CancellationToken cancellationToken = default)
+    {
+        if (edits.Count == 0)
+        {
+            return BadRequest(Models.ApiResponse<object>.ErrorResult("Nessuna riga da modificare"));
+        }
+
+        if (edits.Count > 1000)
+        {
+            return BadRequest(Models.ApiResponse<object>.ErrorResult("Al massimo 1000 righe alla volta"));
+        }
+
+        var errors = new List<string>();
+        foreach (var edit in edits)
+        {
+            var (pending, error) = await StageInventoryEditAsync(edit.InventoryItemId, edit, cancellationToken);
+            if (pending == null)
+            {
+                errors.Add($"Riga {edit.InventoryItemId}: {error}");
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return BadRequest(Models.ApiResponse<object>.ErrorResult(
+                $"Nessuna modifica salvata: {errors.Count} righe non valide", errors));
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return Ok(Models.ApiResponse<object>.SuccessResult(
+            new { Count = edits.Count }, $"{edits.Count} modifiche aggiunte alla coda"));
+    }
+
+    /// <summary>
+    /// Prepara (senza salvare) la modifica in coda di un'inserzione già su Card Trader: aggiorna
+    /// quella già in coda per lo stesso prodotto, o ne crea una nuova (<c>IsUpdate</c>).
+    /// Prezzo d'acquisto e descrizione restano quelli dell'inserzione.
+    /// </summary>
+    private async Task<(PendingListing? Pending, string? Error)> StageInventoryEditAsync(
+        int inventoryItemId,
+        InventoryEditDto dto,
+        CancellationToken cancellationToken)
+    {
         var inventoryItem = await _dbContext.InventoryItems
             .AsNoTracking()
             .FirstOrDefaultAsync(ii => ii.Id == inventoryItemId, cancellationToken);
 
         if (inventoryItem == null)
         {
-            return NotFound(Models.ApiResponse<PendingListing>.ErrorResult("Inserzione non trovata"));
+            return (null, "Inserzione non trovata");
         }
 
         if (!inventoryItem.CardTraderProductId.HasValue)
         {
-            return BadRequest(Models.ApiResponse<PendingListing>.ErrorResult(
-                "Questa riga non ha un'inserzione su Card Trader da modificare"));
+            return (null, "Questa riga non ha un'inserzione su Card Trader da modificare");
         }
 
         var productId = inventoryItem.CardTraderProductId.Value;
 
-        var pending = await _dbContext.PendingListings
-            .FirstOrDefaultAsync(pl => !pl.IsSynced && pl.CardTraderProductId == productId, cancellationToken);
+        // Local prima: in blocco una modifica appena preparata non è ancora a database
+        var pending = _dbContext.PendingListings.Local
+                .FirstOrDefault(pl => !pl.IsSynced && pl.CardTraderProductId == productId)
+            ?? await _dbContext.PendingListings
+                .FirstOrDefaultAsync(pl => !pl.IsSynced && pl.CardTraderProductId == productId, cancellationToken);
 
         if (pending == null)
         {
@@ -360,9 +424,7 @@ public class PendingListingsController : ControllerBase
         pending.Tag = string.IsNullOrWhiteSpace(dto.Tag) ? null : dto.Tag.Trim();
         pending.SyncError = null;
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        return Ok(Models.ApiResponse<PendingListing>.SuccessResult(pending, "Modifica aggiunta alla coda"));
+        return (pending, null);
     }
 
     /// <summary>

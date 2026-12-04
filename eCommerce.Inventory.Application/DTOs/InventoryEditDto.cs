@@ -26,3 +26,9 @@ public class InventoryEditDto
 
     public string? Tag { get; set; }
 }
+
+/// <summary>Una riga di una modifica in blocco dalla griglia Inventario.</summary>
+public class InventoryEditBulkItemDto : InventoryEditDto
+{
+    public int InventoryItemId { get; set; }
+}

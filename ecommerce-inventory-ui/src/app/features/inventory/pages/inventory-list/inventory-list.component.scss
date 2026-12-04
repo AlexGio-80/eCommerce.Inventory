@@ -141,3 +141,37 @@
   border-color: #e65100;
   margin-right: 8px;
 }
+
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: #e3f2fd;
+  border: 1px solid #90caf9;
+  border-radius: 4px;
+
+  .bulk-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  input {
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid #bdbdbd;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+
+  input[type='number'] {
+    width: 90px;
+  }
+
+  input[type='text'] {
+    width: 170px;
+  }
+}

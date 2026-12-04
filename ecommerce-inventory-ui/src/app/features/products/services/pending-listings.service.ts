@@ -127,6 +127,11 @@ export class PendingListingsService {
         return this.http.post<any>(`${this.apiUrl}/inventory-edit/${inventoryItemId}`, dto);
     }
 
+    /** Modifiche in blocco dalla griglia Inventario: tutte o nessuna. */
+    queueInventoryEditsBulk(edits: (InventoryEditDto & { inventoryItemId: number })[]): Observable<any> {
+        return this.http.post<any>(`${this.apiUrl}/inventory-edit/bulk`, edits);
+    }
+
     /** Chiude subito l'inserzione su Card Trader, senza passare dalla coda. */
     deleteCardTraderListing(cardTraderProductId: number): Observable<any> {
         return this.http.delete<any>(`${this.apiUrl}/card-trader/${cardTraderProductId}`);
