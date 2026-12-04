@@ -9,7 +9,7 @@
 ## Stato Attuale
 
 **Branch principale:** `master`
-**Ultimo aggiornamento:** 2026-11-24
+**Ultimo aggiornamento:** 2026-12-04
 **Fase:** In produzione (uso quotidiano attivo)
 
 ### Cosa funziona adesso
@@ -64,6 +64,13 @@
 - "Aggiungi alla coda" e pagina Coda con "Invia a Card Trader": la stessa coda della maschera del PC. La stima di Claude si salva con l'inserzione (`GradingConditionCode`, `GradingNotes`) accanto alla condizione scelta: è l'archivio per far imparare la stima (idea da rivalutare, doc 006 "Fuori da queste fasi")
 - Chiave Anthropic solo in `appsettings.Production.json` (credito prepagato, tetto 10 $ al mese)
 
+**Griglia Inventario** (04/12, verificata): lo strumento per sistemare molte inserzioni
+- Ordinamento lato server su ogni colonna principale (il numero di raccolta, dentro `FixedProperties`, con `JSON_VALUE` e come numero); colonna Sigla filtrabile; a parità di valore le righe vanno per espansione e numero
+- Doppio clic su quantità, prezzo, condizione, lingua, foil, firmata, tag: la modifica va in coda (`POST pending-listings/inventory-edit`), come dalla maschera, e parte con "Sincronizza tutto su Card Trader". Righe con una modifica in coda in arancione, con i valori in attesa; pulsante "N modifiche in coda"
+- Colonna fissa "Suggerito": l'ultimo calcolo dell'autopricer per la riga (`PriceChangeLogs`, niente chiamate a Card Trader; bulk fino a una decina di giorni). Arancione con ▲/▼ se diverso, clic per metterlo in coda; "poche offerte" quando il mercato non bastava
+- Selezione delle righe e barra: Applica il suggerito, Imposta prezzo, Imposta tag, in coda in un colpo (`inventory-edit/bulk`, tutte o nessuna). Niente "seleziona tutto" (limite del modello a blocchi di AG Grid)
+- Cestino: chiude l'inserzione su Card Trader subito, come in "Le mie inserzioni"
+
 **Report e altre pagine**
 - Dashboard (Overview e Redditività per Tag), Report Vendite, Report Inventario (slow-movers), Redditività per Tag con dettaglio per espansione. Il costo d'acquisto viene da un servizio unico (`PurchaseCostService`): delle modifiche fatte dalla maschera contano solo le copie aggiunte
 - Espansioni: calcolatore box con colonna ROI Box%, "Sync Box Prices" da Card Trader, icone e date da Scryfall
@@ -80,6 +87,7 @@
   - la regola 4 è a 30 giorni in via temporanea: riportarla a 90 a gennaio 2027; i primi segnali sono attesi verso il 06/11
   - dal 19/10: Mazzi Commander sulle uscite degli ultimi 3 anni, Da tenere a punteggio 80, email attiva sui Secret Lair. Alla revisione del 26/10 controllare il rumore della regola Da tenere: i prodotti al confine con "da aprire" (resa intorno a 0) entrano ed escono e vengono rinotificati; se resta fastidioso, valutare con l'utente di non rinotificare un prodotto segnalato negli ultimi 7 giorni
   - l'abbinamento Cardmarket dei prodotti di Mystery Booster Commander (MBC, uscito il 19/10): senza, nessuna valutazione né avviso. Al 21/10 MTGJSON non dà ancora il codice Cardmarket; il listino Cardmarket ha già busta e box, ma senza trend. Non abbinarli a mano: l'import giornaliero del catalogo riscrive `CardmarketId` da MTGJSON
+- **Prezzi messi a mano e riprezzo (04/12, segnalato, nessuna decisione):** dopo l'invio della coda, una carta a un prezzo diverso da quello delle regole viene riprezzata subito, anche se il prezzo l'ha scelto l'utente dalla griglia o dalla maschera. Applicando il suggerito il riprezzo ricalcola lo stesso valore
 - **Riserva dell'utente sul grafico in "Le mie inserzioni":** sulle carte con molte inserzioni diverse la colonna è affollata. Nessuna modifica programmata
 - **Webhook Card Trader in stand-by:** esporlo richiederebbe di aprire una porta sul router di casa. Non vale il rischio finché il polling basta. Come riprenderlo è in ROADMAP
 - **Redis non installato** (`Redis:Enabled = false`): il codice di caching è intatto, si riattiva installando Redis e rimettendo il flag
@@ -94,6 +102,7 @@
 
 | Data | Decisione | Perché |
 |------|-----------|--------|
+| 2026-12-04 | Griglia Inventario: modifiche in coda come dalla maschera, cancellazione immediata; prezzo suggerito dall'ultimo calcolo salvato, non dal vivo | Scelte dell'utente: le modifiche si confermano dalla coda. Un calcolo dal vivo costa una chiamata a Card Trader per carta: con 20 al minuto, 5 minuti per 100 righe |
 | 2026-11-24 | Prezzo Card Trader letto sia da `price_cents` sia dall'oggetto `price`, su mercato ed export | Card Trader ha cambiato il mercato senza preavviso; se cambia anche l'export, la sincronizzazione scriverebbe 0 su ogni inserzione |
 | 2026-11-20 | "Chi lo vende": il prodotto voluto entra sempre, senza traino né netto minimo; venditori per costo effettivo | L'utente compra certi prodotti a prescindere dalla resa: la spedizione la paga quello, e un venditore un po' più caro con altro da rivendere può convenire di più |
 | 2026-11-20 | Carte Secret Lair con 5 o più copie in magazzino contate zero nel valore dell'apertura, invece di escludere il drop | Vendite a 90 giorni: con 1-4 copie se ne vende il 12-22%, con 5 o più il 6%. Escludere il drop intero perderebbe le carte che si vendono |
