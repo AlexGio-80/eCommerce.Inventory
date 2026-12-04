@@ -218,6 +218,65 @@ public class CardTraderInventoryController : ControllerBase
 
         return Ok(Models.ApiResponse<object>.SuccessResult(null, "Inventory item deleted successfully"));
     }
+
+    /// <summary>
+    /// Prezzo suggerito per le righe della griglia Inventario: l'ultimo calcolo dell'autopricer per
+    /// ogni copia, senza interrogare Card Trader. Le carte di valore sono di stanotte, il bulk ruota
+    /// e può avere fino a una decina di giorni. Anteprime ed errori non contano.
+    /// </summary>
+    [HttpGet("suggested-prices")]
+    public async Task<ActionResult<Models.ApiResponse<List<SuggestedPriceDto>>>> GetSuggestedPrices(
+        [FromQuery] int[] ids,
+        CancellationToken cancellationToken)
+    {
+        if (ids.Length == 0)
+        {
+            return Ok(Models.ApiResponse<List<SuggestedPriceDto>>.SuccessResult(new List<SuggestedPriceDto>()));
+        }
+
+        if (ids.Length > 500)
+        {
+            return BadRequest(Models.ApiResponse<List<SuggestedPriceDto>>.ErrorResult("Al massimo 500 righe per richiesta"));
+        }
+
+        var latest = await _context.PriceChangeLogs
+            .AsNoTracking()
+            .Where(l => l.InventoryItemId != null
+                && ids.Contains(l.InventoryItemId.Value)
+                && l.Trigger != PricingTrigger.Preview
+                && l.Outcome != PricingOutcome.Failed)
+            .GroupBy(l => l.InventoryItemId!.Value)
+            .Select(g => g.OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id).First())
+            .ToListAsync(cancellationToken);
+
+        var result = latest.Select(l =>
+        {
+            // Con mercato insufficiente o senza regola il "proposto" è il prezzo che c'era: non è un suggerimento
+            var hasPrice = l.Outcome is not (PricingOutcome.InsufficientOffers or PricingOutcome.NoMatchingRule);
+            return new SuggestedPriceDto
+            {
+                InventoryItemId = l.InventoryItemId!.Value,
+                SuggestedPrice = hasPrice ? l.ProposedPrice : null,
+                Outcome = l.Outcome.ToString(),
+                ComparableOffers = l.ComparableOffersCount,
+                CalculatedAt = l.CreatedAt,
+                Reason = l.Reason
+            };
+        }).ToList();
+
+        return Ok(Models.ApiResponse<List<SuggestedPriceDto>>.SuccessResult(result));
+    }
+
+    public class SuggestedPriceDto
+    {
+        public int InventoryItemId { get; set; }
+        public decimal? SuggestedPrice { get; set; }
+        public string Outcome { get; set; } = string.Empty;
+        public int ComparableOffers { get; set; }
+        public DateTime CalculatedAt { get; set; }
+        public string Reason { get; set; } = string.Empty;
+    }
+
     /// <summary>
     /// Get marketplace statistics for a blueprint (Min, Max, Avg price)
     /// </summary>

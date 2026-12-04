@@ -43,6 +43,21 @@
   border-radius: 4px;
   overflow: hidden;
 
+  ::ng-deep .suggested-none {
+    color: #9e9e9e;
+  }
+
+  ::ng-deep .suggested-same {
+    color: #616161;
+  }
+
+  ::ng-deep .suggested-diff {
+    color: #e65100;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline dotted;
+  }
+
   ::ng-deep .row-pending-edit {
     background-color: #fff3e0 !important;
   }

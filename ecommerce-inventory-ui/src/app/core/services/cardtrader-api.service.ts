@@ -17,6 +17,16 @@ import {
 } from '../models';
 import { environment } from '../../../environments/environment';
 
+export interface SuggestedPrice {
+  inventoryItemId: number;
+  /** Null quando il mercato non bastava o nessuna regola copriva la carta. */
+  suggestedPrice: number | null;
+  outcome: string;
+  comparableOffers: number;
+  calculatedAt: string;
+  reason: string;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -124,6 +134,14 @@ export class CardTraderApiService {
         return response.data;
       })
     );
+  }
+
+  /** Ultimo calcolo dell'autopricer per ogni riga: il prezzo suggerito della griglia Inventario. */
+  getSuggestedPrices(ids: number[]): Observable<SuggestedPrice[]> {
+    let params = new HttpParams();
+    for (const id of ids) params = params.append('ids', id.toString());
+    return this.http.get<ApiResponse<SuggestedPrice[]>>(`${this.apiUrl}/inventory/suggested-prices`, { params })
+      .pipe(map(response => response.data ?? []));
   }
 
   getInventoryItem(id: number): Observable<InventoryItem> {

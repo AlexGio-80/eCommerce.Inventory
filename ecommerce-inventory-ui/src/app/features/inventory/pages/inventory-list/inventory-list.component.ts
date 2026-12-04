@@ -11,8 +11,8 @@ import { AgGridAngular } from 'ag-grid-angular';
 import { GridCellCopyDirective } from '../../../../shared/directives/grid-cell-copy.directive';
 import { CellValueChangedEvent, ColDef, GridApi, GridReadyEvent, IDatasource, IGetRowsParams } from 'ag-grid-community';
 import { forkJoin, of } from 'rxjs';
-import { catchError, map } from 'rxjs/operators';
-import { CardTraderApiService } from '../../../../core/services/cardtrader-api.service';
+import { catchError, map, switchMap } from 'rxjs/operators';
+import { CardTraderApiService, SuggestedPrice } from '../../../../core/services/cardtrader-api.service';
 import { GridStateService } from '../../../../core/services/grid-state.service';
 import { TabManagerService } from '../../../../core/services/tab-manager.service';
 import { InventoryItem } from '../../../../core/models/inventory-item';
@@ -201,6 +201,19 @@ export class InventoryListComponent implements OnInit {
       width: 100
     },
     {
+      headerName: 'Suggerito',
+      field: 'suggestedPrice',
+      sortable: false,
+      filter: false,
+      pinned: 'right',
+      width: 110,
+      valueGetter: (p) => p.data?._suggested?.suggestedPrice ?? null,
+      valueFormatter: (p) => p.value != null ? `€${Number(p.value).toFixed(2)}` : '',
+      tooltipValueGetter: (p) => this.suggestedTooltip(p.data),
+      cellRenderer: (p: any) => this.renderSuggested(p.data),
+      onCellClicked: (p) => this.applySuggestedPrice(p.data, p.node, p.api)
+    },
+    {
       headerName: 'Actions',
       field: 'actions',
       sortable: false,
@@ -318,9 +331,22 @@ export class InventoryListComponent implements OnInit {
         forkJoin({
           response: this.apiService.getInventoryItems(page, this.cacheBlockSize, filters),
           pendingEdits: this.loadPendingEdits()
-        }).subscribe({
-          next: ({ response, pendingEdits }) => {
-            const items = (response.items || []).map(item => this.withPendingEdit(item, pendingEdits));
+        }).pipe(
+          switchMap(({ response, pendingEdits }) => {
+            const ids = (response.items || []).map(i => i.id);
+            return this.apiService.getSuggestedPrices(ids).pipe(
+              // Senza suggeriti la griglia si mostra lo stesso
+              catchError(() => of([] as SuggestedPrice[])),
+              map(suggested => ({ response, pendingEdits, suggested }))
+            );
+          })
+        ).subscribe({
+          next: ({ response, pendingEdits, suggested }) => {
+            const byItem = new Map(suggested.map(s => [s.inventoryItemId, s]));
+            const items = (response.items || []).map(item => ({
+              ...this.withPendingEdit(item, pendingEdits),
+              _suggested: byItem.get(item.id)
+            } as InventoryItem));
             params.successCallback(items, response.totalCount);
           },
           error: (err) => {
@@ -437,11 +463,12 @@ export class InventoryListComponent implements OnInit {
   /** Una cella modificata diventa una modifica in coda; se non va, torna il valore di prima. */
   private onCellValueChanged(e: CellValueChangedEvent): void {
     const item = e.data as InventoryItem & { _pendingEdit?: boolean };
-    if (!item || e.oldValue === e.newValue) return;
+    // Il ripristino di un valore rifiutato non è una modifica dell'utente
+    if (!item || e.source === 'revert' || e.oldValue === e.newValue) return;
 
     // Svuotare una cella vale solo per il tag
     if (e.newValue == null && e.colDef.field !== 'tag') {
-      e.node.setDataValue(e.column, e.oldValue);
+      e.node.setDataValue(e.column, e.oldValue, 'revert');
       return;
     }
 
@@ -461,10 +488,39 @@ export class InventoryListComponent implements OnInit {
         this.showSnackBar('Modifica in coda: parte con "Sincronizza tutto su Card Trader"');
       },
       error: (err) => {
-        e.node.setDataValue(e.column, e.oldValue);
+        e.node.setDataValue(e.column, e.oldValue, 'revert');
         this.snackBar.open(err?.error?.message || 'Modifica non salvata', 'Chiudi', { duration: 5000 });
       }
     });
+  }
+
+  private suggestedDiffers(item: any): boolean {
+    const s = item?._suggested?.suggestedPrice;
+    return s != null && Number(s) !== Number(item.listingPrice);
+  }
+
+  private renderSuggested(item: any): string {
+    const s = item?._suggested;
+    if (!s) return '<span class="suggested-none">—</span>';
+    if (s.suggestedPrice == null) return '<span class="suggested-none">poche offerte</span>';
+    const price = `€${Number(s.suggestedPrice).toFixed(2)}`;
+    if (!this.suggestedDiffers(item)) return `<span class="suggested-same">${price}</span>`;
+    const arrow = Number(s.suggestedPrice) > Number(item.listingPrice) ? '▲' : '▼';
+    return `<span class="suggested-diff">${arrow} ${price}</span>`;
+  }
+
+  private suggestedTooltip(item: any): string {
+    const s = item?._suggested;
+    if (!s) return "Nessun calcolo dell'autopricer per questa inserzione";
+    const when = new Date(s.calculatedAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+    const click = this.suggestedDiffers(item) && this.canEdit(item) ? "\nClic: lo mette nell'inserzione (in coda)" : '';
+    return `Calcolo del ${when} · ${s.comparableOffers} offerte confrontabili\n${s.reason}${click}`;
+  }
+
+  /** Clic sul suggerito: diventa il prezzo dell'inserzione, con la stessa modifica in coda della cella. */
+  private applySuggestedPrice(item: any, node: any, api: GridApi): void {
+    if (!this.suggestedDiffers(item) || !this.canEdit(item)) return;
+    node.setDataValue('listingPrice', Number(item._suggested.suggestedPrice));
   }
 
   /** Chiude l'inserzione su Card Trader subito, senza coda: lo stesso cestino di "Le mie inserzioni". */
