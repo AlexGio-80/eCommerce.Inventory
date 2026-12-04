@@ -88,7 +88,10 @@ public class InventoryItemRepository : IInventoryItemRepository
         string? cardName = null,
         string? expansionName = null,
         string? condition = null,
-        string? language = null)
+        string? language = null,
+        string? expansionCode = null,
+        string? sortBy = null,
+        bool sortDescending = false)
     {
         var query = _context.InventoryItems
             .Include(i => i.Blueprint)
@@ -117,6 +120,11 @@ public class InventoryItemRepository : IInventoryItemRepository
             query = query.Where(i => i.Blueprint.Expansion.Name.Contains(expansionName));
         }
 
+        if (!string.IsNullOrWhiteSpace(expansionCode))
+        {
+            query = query.Where(i => i.Blueprint.Expansion.Code.Contains(expansionCode));
+        }
+
         if (!string.IsNullOrWhiteSpace(condition))
         {
             query = query.Where(i => i.Condition.Contains(condition));
@@ -127,9 +135,54 @@ public class InventoryItemRepository : IInventoryItemRepository
             query = query.Where(i => i.Language.Contains(language));
         }
 
-        // Default ordering
-        query = query.OrderByDescending(i => i.DateAdded);
-
-        return query;
+        return ApplySort(query, sortBy, sortDescending);
     }
+
+    /// <summary>
+    /// Ordinamento della griglia Inventario. A parità di valore si ordina per espansione e numero di
+    /// raccolta, così filtrando un'espansione le carte escono in ordine di numero. Senza colonna
+    /// scelta: le ultime aggiunte in cima.
+    /// </summary>
+    private static IQueryable<InventoryItem> ApplySort(IQueryable<InventoryItem> query, string? sortBy, bool desc)
+    {
+        IOrderedQueryable<InventoryItem> ordered;
+        switch (sortBy)
+        {
+            case "collectorNumber":
+                // Il numero è testo dentro FixedProperties: prima la lunghezza e poi il testo,
+                // così 2 viene prima di 10 e 039 prima di 249.
+                ordered = desc
+                    ? query.OrderByDescending(i => SqlFunctions.JsonValue(i.Blueprint.FixedProperties, "$.collector_number")!.Length)
+                        .ThenByDescending(i => SqlFunctions.JsonValue(i.Blueprint.FixedProperties, "$.collector_number"))
+                    : query.OrderBy(i => SqlFunctions.JsonValue(i.Blueprint.FixedProperties, "$.collector_number")!.Length)
+                        .ThenBy(i => SqlFunctions.JsonValue(i.Blueprint.FixedProperties, "$.collector_number"));
+                return ordered.ThenBy(i => i.Id);
+            case "cardName": ordered = Order(query, i => i.Blueprint.Name, desc); break;
+            case "expansionName": ordered = Order(query, i => i.Blueprint.Expansion.Name, desc); break;
+            case "expansionCode": ordered = Order(query, i => i.Blueprint.Expansion.Code, desc); break;
+            case "quantity": ordered = Order(query, i => i.Quantity, desc); break;
+            case "purchasePrice": ordered = Order(query, i => i.PurchasePrice, desc); break;
+            case "listingPrice": ordered = Order(query, i => i.ListingPrice, desc); break;
+            case "condition": ordered = Order(query, i => i.Condition, desc); break;
+            case "language": ordered = Order(query, i => i.Language, desc); break;
+            case "isFoil": ordered = Order(query, i => i.IsFoil, desc); break;
+            case "isSigned": ordered = Order(query, i => i.IsSigned, desc); break;
+            case "isAltered": ordered = Order(query, i => i.IsAltered, desc); break;
+            case "tag": ordered = Order(query, i => i.Tag, desc); break;
+            default:
+                return query.OrderByDescending(i => i.DateAdded).ThenByDescending(i => i.Id);
+        }
+
+        return ordered
+            .ThenBy(i => i.Blueprint.Expansion.Name)
+            .ThenBy(i => SqlFunctions.JsonValue(i.Blueprint.FixedProperties, "$.collector_number")!.Length)
+            .ThenBy(i => SqlFunctions.JsonValue(i.Blueprint.FixedProperties, "$.collector_number"))
+            .ThenBy(i => i.Id);
+    }
+
+    private static IOrderedQueryable<InventoryItem> Order<TKey>(
+        IQueryable<InventoryItem> query,
+        System.Linq.Expressions.Expression<Func<InventoryItem, TKey>> key,
+        bool desc)
+        => desc ? query.OrderByDescending(key) : query.OrderBy(key);
 }

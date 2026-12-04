@@ -14,6 +14,7 @@ import { CardTraderApiService } from '../../../../core/services/cardtrader-api.s
 import { GridStateService } from '../../../../core/services/grid-state.service';
 import { TabManagerService } from '../../../../core/services/tab-manager.service';
 import { InventoryItem } from '../../../../core/models/inventory-item';
+import { PendingListingsService } from '../../../products/services/pending-listings.service';
 
 import { ImageCellRendererComponent } from '../../../../shared/components/image-cell-renderer/image-cell-renderer.component';
 import { ConditionCellRendererComponent } from '../../../../shared/components/condition-cell-renderer/condition-cell-renderer.component';
@@ -58,7 +59,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Coll. #',
       field: 'blueprint.fixedProperties',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 80,
       valueGetter: (params) => {
@@ -74,28 +75,35 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Card Name',
       field: 'blueprint.name',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 250
     },
     {
       headerName: 'Expansion',
       field: 'blueprint.expansion.name',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 200
     },
     {
+      headerName: 'Sigla',
+      field: 'blueprint.expansion.code',
+      sortable: true,
+      filter: true,
+      width: 90
+    },
+    {
       headerName: 'Quantity',
       field: 'quantity',
-      sortable: false,
+      sortable: true,
       filter: 'agNumberColumnFilter',
       width: 100
     },
     {
       headerName: 'Purchase Price',
       field: 'purchasePrice',
-      sortable: false,
+      sortable: true,
       filter: 'agNumberColumnFilter',
       width: 130,
       valueFormatter: (params) => params.value ? `€${params.value.toFixed(2)}` : ''
@@ -103,7 +111,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Listing Price',
       field: 'listingPrice',
-      sortable: false,
+      sortable: true,
       filter: 'agNumberColumnFilter',
       width: 130,
       valueFormatter: (params) => params.value ? `€${params.value.toFixed(2)}` : ''
@@ -111,7 +119,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Condition',
       field: 'condition',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 100,
       cellRenderer: ConditionCellRendererComponent
@@ -119,7 +127,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Language',
       field: 'language',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 100,
       cellRenderer: LanguageCellRendererComponent
@@ -127,7 +135,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Foil',
       field: 'isFoil',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 80,
       cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
@@ -135,7 +143,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Signed',
       field: 'isSigned',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 80,
       cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
@@ -143,7 +151,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Altered',
       field: 'isAltered',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 80,
       cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
@@ -151,7 +159,7 @@ export class InventoryListComponent implements OnInit {
     {
       headerName: 'Tag',
       field: 'tag',
-      sortable: false,
+      sortable: true,
       filter: true,
       width: 120
     },
@@ -167,25 +175,47 @@ export class InventoryListComponent implements OnInit {
       field: 'actions',
       sortable: false,
       filter: false,
-      width: 100,
+      pinned: 'right',
+      width: 110,
       cellRenderer: (params: any) => {
         if (!params.data) return ''; // Loading row
         return `<button class="action-btn link-btn" title="Apri su CardTrader">
-                  <mat-icon>open_in_new</mat-icon>
+                  <span class="material-icons">open_in_new</span>
+                </button><button class="action-btn delete-btn" title="Chiudi l'inserzione su Card Trader">
+                  <span class="material-icons">delete</span>
                 </button>`;
       },
       onCellClicked: (params) => {
         const target = params.event?.target as HTMLElement;
-        if (target.classList.contains('link-btn') || target.closest('.link-btn')) {
+        if (target.closest('.link-btn')) {
           this.openOnCardTrader(params.data);
+        } else if (target.closest('.delete-btn')) {
+          this.closeListing(params.data);
         }
       }
     }
   ];
 
+  /** Colonna della griglia → campo di ordinamento dell'API. */
+  private readonly sortFields: Record<string, string> = {
+    'blueprint.fixedProperties': 'collectorNumber',
+    'blueprint.name': 'cardName',
+    'blueprint.expansion.name': 'expansionName',
+    'blueprint.expansion.code': 'expansionCode',
+    'quantity': 'quantity',
+    'purchasePrice': 'purchasePrice',
+    'listingPrice': 'listingPrice',
+    'condition': 'condition',
+    'language': 'language',
+    'isFoil': 'isFoil',
+    'isSigned': 'isSigned',
+    'isAltered': 'isAltered',
+    'tag': 'tag'
+  };
+
   defaultColDef: ColDef = {
     resizable: true,
-    sortable: false, // Disable sorting globally for now
+    sortable: false, // Ordinabili solo le colonne con un campo in sortFields
     filter: true
   };
 
@@ -212,6 +242,7 @@ export class InventoryListComponent implements OnInit {
     private apiService: CardTraderApiService,
     private gridStateService: GridStateService,
     private tabManager: TabManagerService,
+    private pendingListingsService: PendingListingsService,
     private snackBar: MatSnackBar
   ) { }
 
@@ -235,6 +266,11 @@ export class InventoryListComponent implements OnInit {
 
         // Extract filters from AG-Grid filter model
         const filters = this.buildFiltersFromModel(params.filterModel);
+        const sort = params.sortModel?.[0];
+        if (sort && this.sortFields[sort.colId]) {
+          filters.sortBy = this.sortFields[sort.colId];
+          filters.sortDir = sort.sort;
+        }
 
         console.log(`Fetching page ${page} (rows ${params.startRow} to ${params.endRow}) with filters:`, filters);
 
@@ -270,6 +306,9 @@ export class InventoryListComponent implements OnInit {
     if (filterModel['blueprint.expansion.name']) {
       filters.expansionName = filterModel['blueprint.expansion.name'].filter;
     }
+    if (filterModel['blueprint.expansion.code']) {
+      filters.expansionCode = filterModel['blueprint.expansion.code'].filter;
+    }
     if (filterModel['condition']) {
       filters.condition = filterModel['condition'].filter;
     }
@@ -286,7 +325,7 @@ export class InventoryListComponent implements OnInit {
     const columnState = this.gridApi.getColumnState();
     this.gridStateService.saveGridState(this.GRID_ID, {
       columnState,
-      sortModel: [] // Sorting not supported yet
+      sortModel: [] // L'ordinamento è già nello stato delle colonne
     });
 
     this.showSnackBar('Grid configuration saved');
@@ -309,6 +348,28 @@ export class InventoryListComponent implements OnInit {
     } else {
       this.showSnackBar('Questa carta non ha un ID CardTrader');
     }
+  }
+
+  /** Chiude l'inserzione su Card Trader subito, senza coda: lo stesso cestino di "Le mie inserzioni". */
+  closeListing(item: InventoryItem): void {
+    if (!item?.cardTraderProductId) {
+      this.showSnackBar("Questa riga non ha un'inserzione su Card Trader");
+      return;
+    }
+
+    const name = item.blueprint?.name ?? 'carta';
+    const code = item.blueprint?.expansion?.code ? ` (${item.blueprint.expansion.code})` : '';
+    const what = `${item.quantity}x ${name}${code} · ${item.condition} · ${item.language}${item.isFoil ? ' · Foil' : ''} a €${item.listingPrice}`;
+    if (!confirm(`Chiudere su Card Trader l'inserzione ${what}?
+L'inserzione sparisce subito dal sito.`)) return;
+
+    this.pendingListingsService.deleteCardTraderListing(item.cardTraderProductId).subscribe({
+      next: () => {
+        this.showSnackBar('Inserzione chiusa su Card Trader');
+        this.gridApi.refreshInfiniteCache();
+      },
+      error: (err) => this.snackBar.open(err?.error?.message || "Errore durante la chiusura dell'inserzione", 'Chiudi', { duration: 5000 })
+    });
   }
 
   private showSnackBar(message: string): void {

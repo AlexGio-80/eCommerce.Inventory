@@ -93,6 +93,9 @@ export class CardTraderApiService {
       expansionName?: string;
       condition?: string;
       language?: string;
+      expansionCode?: string;
+      sortBy?: string;
+      sortDir?: string;
     }
   ): Observable<PagedResponse<InventoryItem>> {
     let params = new HttpParams()
@@ -105,6 +108,9 @@ export class CardTraderApiService {
       if (filters.expansionName) params = params.set('expansionName', filters.expansionName);
       if (filters.condition) params = params.set('condition', filters.condition);
       if (filters.language) params = params.set('language', filters.language);
+      if (filters.expansionCode) params = params.set('expansionCode', filters.expansionCode);
+      if (filters.sortBy) params = params.set('sortBy', filters.sortBy);
+      if (filters.sortDir) params = params.set('sortDir', filters.sortDir);
     }
 
     return this.http.get<ApiResponse<PagedResponse<InventoryItem>>>(

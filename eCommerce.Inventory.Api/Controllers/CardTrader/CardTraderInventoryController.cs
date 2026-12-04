@@ -40,46 +40,23 @@ public class CardTraderInventoryController : ControllerBase
         [FromQuery] string? expansionName = null,
         [FromQuery] string? condition = null,
         [FromQuery] string? language = null,
+        [FromQuery] string? expansionCode = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? sortDir = null,
         CancellationToken cancellationToken = default)
     {
-        _logger.LogInformation("Getting inventory items - page: {Page}, pageSize: {PageSize}, searchTerm: {SearchTerm}",
-            page, pageSize, searchTerm);
+        _logger.LogInformation("Getting inventory items - page: {Page}, pageSize: {PageSize}, searchTerm: {SearchTerm}, sort: {SortBy} {SortDir}",
+            page, pageSize, searchTerm, sortBy, sortDir);
 
-        // Use repository for simple case (no filters)
-        if (string.IsNullOrWhiteSpace(searchTerm) &&
-            string.IsNullOrWhiteSpace(cardName) &&
-            string.IsNullOrWhiteSpace(expansionName) &&
-            string.IsNullOrWhiteSpace(condition) &&
-            string.IsNullOrWhiteSpace(language))
+        if (_inventoryItemRepository is not Infrastructure.Persistence.Repositories.InventoryItemRepository repository)
         {
-            var (items, totalCount) = await _inventoryItemRepository.GetPagedAsync(page, pageSize, cancellationToken);
-            var pagedData = Models.PagedResponse<InventoryItem>.Create(
-                items: items.ToList(),
-                page: page,
-                pageSize: pageSize,
-                totalCount: totalCount
-            );
-            return Ok(Models.ApiResponse<Models.PagedResponse<InventoryItem>>.SuccessResult(pagedData));
+            return StatusCode(500, Models.ApiResponse<Models.PagedResponse<InventoryItem>>.ErrorResult(
+                "Repository dell'inventario non supportato"));
         }
 
-        // For filtered queries, we need to access DbContext directly
-        // This is acceptable for complex query scenarios
-        var dbContext = _inventoryItemRepository as Infrastructure.Persistence.Repositories.InventoryItemRepository;
-        if (dbContext == null)
-        {
-            // Fallback: use repository without filters
-            var (items, totalCount) = await _inventoryItemRepository.GetPagedAsync(page, pageSize, cancellationToken);
-            var pagedData = Models.PagedResponse<InventoryItem>.Create(
-                items: items.ToList(),
-                page: page,
-                pageSize: pageSize,
-                totalCount: totalCount
-            );
-            return Ok(Models.ApiResponse<Models.PagedResponse<InventoryItem>>.SuccessResult(pagedData));
-        }
-
-        // Build filtered query using DbContext
-        var query = dbContext.GetFilteredQuery(searchTerm, cardName, expansionName, condition, language);
+        var query = repository.GetFilteredQuery(
+            searchTerm, cardName, expansionName, condition, language, expansionCode,
+            sortBy, string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase));
 
         // Get total count
         var filteredTotalCount = await query.CountAsync(cancellationToken);

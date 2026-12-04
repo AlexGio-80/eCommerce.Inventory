@@ -57,6 +57,10 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.HasDbFunction(typeof(SqlFunctions).GetMethod(nameof(SqlFunctions.JsonValue))!)
+            .HasName("JSON_VALUE")
+            .IsBuiltIn();
+
         ConfigureAutoPricing(modelBuilder);
 
         // Game -> Expansion (One-to-Many)
