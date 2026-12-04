@@ -9,7 +9,9 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { AgGridAngular } from 'ag-grid-angular';
 import { GridCellCopyDirective } from '../../../../shared/directives/grid-cell-copy.directive';
-import { ColDef, GridApi, GridReadyEvent, IDatasource, IGetRowsParams } from 'ag-grid-community';
+import { CellValueChangedEvent, ColDef, GridApi, GridReadyEvent, IDatasource, IGetRowsParams } from 'ag-grid-community';
+import { forkJoin, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 import { CardTraderApiService } from '../../../../core/services/cardtrader-api.service';
 import { GridStateService } from '../../../../core/services/grid-state.service';
 import { TabManagerService } from '../../../../core/services/tab-manager.service';
@@ -19,6 +21,10 @@ import { PendingListingsService } from '../../../products/services/pending-listi
 import { ImageCellRendererComponent } from '../../../../shared/components/image-cell-renderer/image-cell-renderer.component';
 import { ConditionCellRendererComponent } from '../../../../shared/components/condition-cell-renderer/condition-cell-renderer.component';
 import { LanguageCellRendererComponent } from '../../../../shared/components/language-cell-renderer/language-cell-renderer.component';
+
+/** Valori della maschera "Nuovo Prodotto", per le celle modificabili. */
+const CONDITIONS = ['Near Mint', 'Slightly Played', 'Moderately Played', 'Played', 'Poor'];
+const LANGUAGES = ['English', 'Italian', 'Japanese', 'French', 'German', 'Spanish', 'Chinese'];
 
 @Component({
   selector: 'app-inventory-list',
@@ -98,6 +104,9 @@ export class InventoryListComponent implements OnInit {
       field: 'quantity',
       sortable: true,
       filter: 'agNumberColumnFilter',
+      editable: (p) => this.canEdit(p.data),
+      cellEditor: 'agNumberCellEditor',
+      cellEditorParams: { min: 1, precision: 0 },
       width: 100
     },
     {
@@ -113,6 +122,9 @@ export class InventoryListComponent implements OnInit {
       field: 'listingPrice',
       sortable: true,
       filter: 'agNumberColumnFilter',
+      editable: (p) => this.canEdit(p.data),
+      cellEditor: 'agNumberCellEditor',
+      cellEditorParams: { min: 0.01, precision: 2, step: 0.01 },
       width: 130,
       valueFormatter: (params) => params.value ? `€${params.value.toFixed(2)}` : ''
     },
@@ -121,6 +133,9 @@ export class InventoryListComponent implements OnInit {
       field: 'condition',
       sortable: true,
       filter: true,
+      editable: (p) => this.canEdit(p.data),
+      cellEditor: 'agSelectCellEditor',
+      cellEditorParams: { values: CONDITIONS },
       width: 100,
       cellRenderer: ConditionCellRendererComponent
     },
@@ -129,6 +144,14 @@ export class InventoryListComponent implements OnInit {
       field: 'language',
       sortable: true,
       filter: true,
+      editable: (p) => this.canEdit(p.data),
+      cellEditor: 'agSelectCellEditor',
+      // Le lingue della maschera, più quella della riga se è un'altra (es. Portuguese)
+      cellEditorParams: (p: any) => ({
+        values: LANGUAGES.includes(p.value)
+          ? LANGUAGES
+          : [...LANGUAGES, p.value]
+      }),
       width: 100,
       cellRenderer: LanguageCellRendererComponent
     },
@@ -137,6 +160,9 @@ export class InventoryListComponent implements OnInit {
       field: 'isFoil',
       sortable: true,
       filter: true,
+      editable: (p) => this.canEdit(p.data),
+      cellEditor: 'agSelectCellEditor',
+      cellEditorParams: { values: [true, false], formatValue: (v: boolean) => v ? 'Yes' : 'No' },
       width: 80,
       cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
     },
@@ -145,6 +171,9 @@ export class InventoryListComponent implements OnInit {
       field: 'isSigned',
       sortable: true,
       filter: true,
+      editable: (p) => this.canEdit(p.data),
+      cellEditor: 'agSelectCellEditor',
+      cellEditorParams: { values: [true, false], formatValue: (v: boolean) => v ? 'Yes' : 'No' },
       width: 80,
       cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
     },
@@ -161,6 +190,7 @@ export class InventoryListComponent implements OnInit {
       field: 'tag',
       sortable: true,
       filter: true,
+      editable: (p) => this.canEdit(p.data),
       width: 120
     },
     {
@@ -195,6 +225,10 @@ export class InventoryListComponent implements OnInit {
       }
     }
   ];
+
+
+  /** Modifiche in coda non ancora inviate a Card Trader. */
+  pendingEditCount = 0;
 
   /** Colonna della griglia → campo di ordinamento dell'API. */
   private readonly sortFields: Record<string, string> = {
@@ -235,7 +269,14 @@ export class InventoryListComponent implements OnInit {
     // Menu settings
     suppressMenuHide: false,
     columnMenu: 'new' as const,
-    suppressDragLeaveHidesColumns: true
+    suppressDragLeaveHidesColumns: true,
+
+    // Righe con una modifica in coda: mostrano i valori che partiranno con l'invio
+    rowClassRules: {
+      'row-pending-edit': (p: any) => !!p.data?._pendingEdit
+    },
+    stopEditingWhenCellsLoseFocus: true,
+    onCellValueChanged: (e: CellValueChangedEvent) => this.onCellValueChanged(e)
   };
 
   constructor(
@@ -274,11 +315,13 @@ export class InventoryListComponent implements OnInit {
 
         console.log(`Fetching page ${page} (rows ${params.startRow} to ${params.endRow}) with filters:`, filters);
 
-        this.apiService.getInventoryItems(page, this.cacheBlockSize, filters).subscribe({
-          next: (response) => {
-            // If we reached the end, totalCount will tell grid to stop scrolling
-            const lastRow = response.totalCount <= params.endRow ? response.totalCount : -1;
-            params.successCallback(response.items || [], response.totalCount);
+        forkJoin({
+          response: this.apiService.getInventoryItems(page, this.cacheBlockSize, filters),
+          pendingEdits: this.loadPendingEdits()
+        }).subscribe({
+          next: ({ response, pendingEdits }) => {
+            const items = (response.items || []).map(item => this.withPendingEdit(item, pendingEdits));
+            params.successCallback(items, response.totalCount);
           },
           error: (err) => {
             console.error('Error fetching inventory:', err);
@@ -348,6 +391,80 @@ export class InventoryListComponent implements OnInit {
     } else {
       this.showSnackBar('Questa carta non ha un ID CardTrader');
     }
+  }
+
+  /**
+   * Modifiche in coda (non ancora inviate) per prodotto Card Trader. Si rileggono a ogni blocco
+   * di righe: la coda è corta, e così si vedono anche le modifiche fatte dalla maschera.
+   */
+  private loadPendingEdits() {
+    return this.pendingListingsService.getPendingListings(1, 5000, false).pipe(
+      map((res: any) => {
+        const list: any[] = res?.data?.items ?? [];
+        const byProduct = new Map<number, any>();
+        for (const pl of list) {
+          if (pl.cardTraderProductId) byProduct.set(pl.cardTraderProductId, pl);
+        }
+        this.pendingEditCount = byProduct.size;
+        return byProduct;
+      }),
+      // Senza la coda la griglia si mostra lo stesso, coi valori di Card Trader
+      catchError(() => of(new Map<number, any>()))
+    );
+  }
+
+  private withPendingEdit(item: InventoryItem, pendingEdits: Map<number, any>): InventoryItem {
+    const pl = item.cardTraderProductId ? pendingEdits.get(item.cardTraderProductId) : undefined;
+    if (!pl) return item;
+    return {
+      ...item,
+      quantity: pl.quantity,
+      listingPrice: pl.sellingPrice,
+      condition: pl.condition,
+      language: pl.language,
+      isFoil: pl.isFoil,
+      isSigned: pl.isSigned,
+      tag: pl.tag,
+      _pendingEdit: true
+    } as InventoryItem;
+  }
+
+  /** Si modifica solo ciò che è già su Card Trader: il resto passa dalla maschera. */
+  canEdit(item: InventoryItem | undefined): boolean {
+    return !!item?.cardTraderProductId;
+  }
+
+  /** Una cella modificata diventa una modifica in coda; se non va, torna il valore di prima. */
+  private onCellValueChanged(e: CellValueChangedEvent): void {
+    const item = e.data as InventoryItem & { _pendingEdit?: boolean };
+    if (!item || e.oldValue === e.newValue) return;
+
+    // Svuotare una cella vale solo per il tag
+    if (e.newValue == null && e.colDef.field !== 'tag') {
+      e.node.setDataValue(e.column, e.oldValue);
+      return;
+    }
+
+    this.pendingListingsService.queueInventoryEdit(item.id, {
+      quantity: item.quantity,
+      price: item.listingPrice ?? 0,
+      condition: item.condition ?? '',
+      language: item.language ?? '',
+      isFoil: item.isFoil,
+      isSigned: item.isSigned,
+      tag: item.tag
+    }).subscribe({
+      next: () => {
+        if (!item._pendingEdit) this.pendingEditCount++;
+        item._pendingEdit = true;
+        e.api.redrawRows({ rowNodes: [e.node] });
+        this.showSnackBar('Modifica in coda: parte con "Sincronizza tutto su Card Trader"');
+      },
+      error: (err) => {
+        e.node.setDataValue(e.column, e.oldValue);
+        this.snackBar.open(err?.error?.message || 'Modifica non salvata', 'Chiudi', { duration: 5000 });
+      }
+    });
   }
 
   /** Chiude l'inserzione su Card Trader subito, senza coda: lo stesso cestino di "Le mie inserzioni". */

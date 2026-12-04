@@ -43,6 +43,10 @@
   border-radius: 4px;
   overflow: hidden;
 
+  ::ng-deep .row-pending-edit {
+    background-color: #fff3e0 !important;
+  }
+
   // I pulsanti nascono come HTML nel cellRenderer: senza ::ng-deep lo stile non li raggiunge
   ::ng-deep .action-btn {
     padding: 4px 8px;
@@ -116,4 +120,9 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+.pending-edits-btn {
+  color: #e65100;
+  border-color: #e65100;
+  margin-right: 8px;
 }

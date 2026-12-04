@@ -81,6 +81,16 @@ export interface BlueprintListingInfo {
     status: string;
 }
 
+export interface InventoryEditDto {
+    quantity: number;
+    price: number;
+    condition: string;
+    language: string;
+    isFoil: boolean;
+    isSigned: boolean;
+    tag?: string | null;
+}
+
 @Injectable({
     providedIn: 'root'
 })
@@ -110,6 +120,11 @@ export class PendingListingsService {
 
     deletePendingListing(id: number): Observable<void> {
         return this.http.delete<void>(`${this.apiUrl}/${id}`);
+    }
+
+    /** Modifica dalla griglia Inventario: va in coda come quelle della maschera. */
+    queueInventoryEdit(inventoryItemId: number, dto: InventoryEditDto): Observable<any> {
+        return this.http.post<any>(`${this.apiUrl}/inventory-edit/${inventoryItemId}`, dto);
     }
 
     /** Chiude subito l'inserzione su Card Trader, senza passare dalla coda. */

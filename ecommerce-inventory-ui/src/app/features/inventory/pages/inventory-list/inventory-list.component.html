@@ -2,6 +2,11 @@
   <div class="inventory-header">
     <h1>Inventory</h1>
     <div class="actions">
+      <button mat-stroked-button class="pending-edits-btn" *ngIf="pendingEditCount > 0" (click)="openCreateListing()"
+        matTooltip="Partono con 'Sincronizza tutto su Card Trader' nella coda di Nuovo Prodotto">
+        <mat-icon>schedule_send</mat-icon>
+        {{ pendingEditCount }} {{ pendingEditCount === 1 ? 'modifica' : 'modifiche' }} in coda
+      </button>
       <button mat-raised-button color="primary" (click)="openCreateListing()">
         <mat-icon>add</mat-icon>
         Nuovo Articolo

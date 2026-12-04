@@ -297,6 +297,75 @@ public class PendingListingsController : ControllerBase
     }
 
     /// <summary>
+    /// Modifica dalla griglia Inventario di un'inserzione già su Card Trader. Come la maschera:
+    /// se per quel prodotto c'è già una modifica in coda si aggiorna quella, altrimenti se ne crea
+    /// una nuova (<c>IsUpdate</c>). Card Trader cambia solo con l'invio della coda.
+    /// Prezzo d'acquisto e descrizione restano quelli dell'inserzione.
+    /// </summary>
+    [HttpPost("inventory-edit/{inventoryItemId:int}")]
+    public async Task<ActionResult<Models.ApiResponse<PendingListing>>> QueueInventoryEdit(
+        int inventoryItemId,
+        [FromBody] InventoryEditDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var inventoryItem = await _dbContext.InventoryItems
+            .AsNoTracking()
+            .FirstOrDefaultAsync(ii => ii.Id == inventoryItemId, cancellationToken);
+
+        if (inventoryItem == null)
+        {
+            return NotFound(Models.ApiResponse<PendingListing>.ErrorResult("Inserzione non trovata"));
+        }
+
+        if (!inventoryItem.CardTraderProductId.HasValue)
+        {
+            return BadRequest(Models.ApiResponse<PendingListing>.ErrorResult(
+                "Questa riga non ha un'inserzione su Card Trader da modificare"));
+        }
+
+        var productId = inventoryItem.CardTraderProductId.Value;
+
+        var pending = await _dbContext.PendingListings
+            .FirstOrDefaultAsync(pl => !pl.IsSynced && pl.CardTraderProductId == productId, cancellationToken);
+
+        if (pending == null)
+        {
+            // Il tag delle inserzioni lette da Card Trader può mancare: si ripiega sull'ultima pubblicata.
+            var syncedTag = inventoryItem.Tag ?? await _dbContext.PendingListings
+                .Where(pl => pl.IsSynced && pl.CardTraderProductId == productId)
+                .OrderByDescending(pl => pl.CreatedAt)
+                .Select(pl => pl.Tag)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            pending = new PendingListing
+            {
+                BlueprintId = inventoryItem.BlueprintId,
+                PurchasePrice = inventoryItem.PurchasePrice,
+                Description = inventoryItem.Description,
+                Tag = syncedTag,
+                CreatedAt = DateTime.UtcNow,
+                IsSynced = false,
+                IsUpdate = true,
+                CardTraderProductId = productId
+            };
+            _dbContext.PendingListings.Add(pending);
+        }
+
+        pending.Quantity = dto.Quantity;
+        pending.SellingPrice = dto.Price;
+        pending.Condition = dto.Condition;
+        pending.Language = CardTraderDtoMapper.NormalizeLanguageCode(dto.Language);
+        pending.IsFoil = dto.IsFoil;
+        pending.IsSigned = dto.IsSigned;
+        pending.Tag = string.IsNullOrWhiteSpace(dto.Tag) ? null : dto.Tag.Trim();
+        pending.SyncError = null;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return Ok(Models.ApiResponse<PendingListing>.SuccessResult(pending, "Modifica aggiunta alla coda"));
+    }
+
+    /// <summary>
     /// Get a single pending listing
     /// </summary>
     [HttpGet("{id}")]
