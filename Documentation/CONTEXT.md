@@ -9,7 +9,7 @@
 ## Stato Attuale
 
 **Branch principale:** `master`
-**Ultimo aggiornamento:** 2026-12-04
+**Ultimo aggiornamento:** 2026-12-05
 **Fase:** In produzione (uso quotidiano attivo)
 
 ### Cosa funziona adesso
@@ -64,12 +64,13 @@
 - "Aggiungi alla coda" e pagina Coda con "Invia a Card Trader": la stessa coda della maschera del PC. La stima di Claude si salva con l'inserzione (`GradingConditionCode`, `GradingNotes`) accanto alla condizione scelta: è l'archivio per far imparare la stima (idea da rivalutare, doc 006 "Fuori da queste fasi")
 - Chiave Anthropic solo in `appsettings.Production.json` (credito prepagato, tetto 10 $ al mese)
 
-**Griglia Inventario** (04/12, verificata): lo strumento per sistemare molte inserzioni
-- Ordinamento lato server su ogni colonna principale (il numero di raccolta, dentro `FixedProperties`, con `JSON_VALUE` e come numero); colonna Sigla filtrabile; a parità di valore le righe vanno per espansione e numero
+**Griglia Inventario** (04-05/12, verificata): lo strumento per sistemare molte inserzioni
+- Ordinamento lato server su ogni colonna principale (il numero di raccolta, dentro `FixedProperties`, con `JSON_VALUE` e come numero); colonna Sigla filtrabile; a parità di valore le righe vanno per espansione e numero. Filtri lato server su nome, espansione, sigla, Coll. #, condizione, lingua, Tag, quantità e prezzi (condizioni numeriche di AG Grid con AND/OR, `NumberFilter`); foil, firmata e alterata senza filtro
 - Doppio clic su quantità, prezzo, condizione, lingua, foil, firmata, tag: la modifica va in coda (`POST pending-listings/inventory-edit`), come dalla maschera, e parte con "Sincronizza tutto su Card Trader". Righe con una modifica in coda in arancione, con i valori in attesa; pulsante "N modifiche in coda"
 - Colonna fissa "Suggerito": l'ultimo calcolo dell'autopricer per la riga (`PriceChangeLogs`, niente chiamate a Card Trader; bulk fino a una decina di giorni). Arancione con ▲/▼ se diverso, clic per metterlo in coda; "poche offerte" quando il mercato non bastava
 - Selezione delle righe e barra: Applica il suggerito, Imposta prezzo, Imposta tag, in coda in un colpo (`inventory-edit/bulk`, tutte o nessuna). Niente "seleziona tutto" (limite del modello a blocchi di AG Grid)
 - Cestino: chiude l'inserzione su Card Trader subito, come in "Le mie inserzioni"
+- Lingua per esteso (anche i codici come `zh-CN`, `kr`) e icone per foil, firmata e alterata, come negli Articoli da preparare. Le bandiere non c'erano mai state: `flag-icons` non è installato
 
 **Report e altre pagine**
 - Dashboard (Overview e Redditività per Tag), Report Vendite, Report Inventario (slow-movers), Redditività per Tag con dettaglio per espansione. Il costo d'acquisto viene da un servizio unico (`PurchaseCostService`): delle modifiche fatte dalla maschera contano solo le copie aggiunte
