@@ -106,6 +106,14 @@ export class CardTraderApiService {
       expansionCode?: string;
       sortBy?: string;
       sortDir?: string;
+      tag?: string;
+      collectorNumber?: string;
+      quantity?: string;
+      quantityJoin?: string;
+      purchasePrice?: string;
+      purchasePriceJoin?: string;
+      listingPrice?: string;
+      listingPriceJoin?: string;
     }
   ): Observable<PagedResponse<InventoryItem>> {
     let params = new HttpParams()
@@ -121,6 +129,11 @@ export class CardTraderApiService {
       if (filters.expansionCode) params = params.set('expansionCode', filters.expansionCode);
       if (filters.sortBy) params = params.set('sortBy', filters.sortBy);
       if (filters.sortDir) params = params.set('sortDir', filters.sortDir);
+      for (const key of ['tag', 'collectorNumber', 'quantity', 'quantityJoin', 'purchasePrice',
+        'purchasePriceJoin', 'listingPrice', 'listingPriceJoin'] as const) {
+        const value = filters[key];
+        if (value) params = params.set(key, value);
+      }
     }
 
     return this.http.get<ApiResponse<PagedResponse<InventoryItem>>>(

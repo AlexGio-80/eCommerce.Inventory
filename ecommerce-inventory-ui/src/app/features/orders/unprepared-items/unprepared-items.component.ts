@@ -22,8 +22,8 @@ import { UnpreparedItemDto } from '../../../core/models';
 
 import { ImageCellRendererComponent } from '../../../shared/components/image-cell-renderer/image-cell-renderer.component';
 import { ConditionCellRendererComponent } from '../../../shared/components/condition-cell-renderer/condition-cell-renderer.component';
+import { BoolIconCellRendererComponent } from '../../../shared/components/bool-icon-cell-renderer/bool-icon-cell-renderer.component';
 import { LanguageCellRendererComponent } from '../../../shared/components/language-cell-renderer/language-cell-renderer.component';
-import { FoilCellRendererComponent } from '../../../shared/components/foil-cell-renderer/foil-cell-renderer.component';
 
 @Component({
     selector: 'app-unprepared-items',
@@ -148,7 +148,8 @@ export class UnpreparedItemsComponent implements OnInit, OnDestroy {
             sortable: true,
             filter: true,
             width: 60,
-            cellRenderer: FoilCellRendererComponent
+            cellRenderer: BoolIconCellRendererComponent,
+            cellRendererParams: { icon: 'auto_awesome', color: '#ffb300', title: 'Foil' }
         },
         {
             headerName: 'Signed',
@@ -156,7 +157,8 @@ export class UnpreparedItemsComponent implements OnInit, OnDestroy {
             sortable: true,
             filter: true,
             width: 80,
-            cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
+            cellRenderer: BoolIconCellRendererComponent,
+            cellRendererParams: { icon: 'draw', color: '#1565c0', title: 'Firmata' }
         },
         {
             headerName: 'Altered',
@@ -164,7 +166,8 @@ export class UnpreparedItemsComponent implements OnInit, OnDestroy {
             sortable: true,
             filter: true,
             width: 80,
-            cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
+            cellRenderer: BoolIconCellRendererComponent,
+            cellRendererParams: { icon: 'brush', color: '#8e24aa', title: 'Alterata' }
         },
         {
             headerName: 'Tag',

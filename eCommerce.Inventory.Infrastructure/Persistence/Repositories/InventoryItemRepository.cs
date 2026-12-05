@@ -91,7 +91,12 @@ public class InventoryItemRepository : IInventoryItemRepository
         string? language = null,
         string? expansionCode = null,
         string? sortBy = null,
-        bool sortDescending = false)
+        bool sortDescending = false,
+        string? tag = null,
+        string? collectorNumber = null,
+        NumberFilter? quantity = null,
+        NumberFilter? purchasePrice = null,
+        NumberFilter? listingPrice = null)
     {
         var query = _context.InventoryItems
             .Include(i => i.Blueprint)
@@ -134,6 +139,20 @@ public class InventoryItemRepository : IInventoryItemRepository
         {
             query = query.Where(i => i.Language.Contains(language));
         }
+
+        if (!string.IsNullOrWhiteSpace(tag))
+        {
+            query = query.Where(i => i.Tag != null && i.Tag.Contains(tag));
+        }
+
+        if (!string.IsNullOrWhiteSpace(collectorNumber))
+        {
+            query = query.Where(i => SqlFunctions.JsonValue(i.Blueprint.FixedProperties, "$.collector_number")!.Contains(collectorNumber));
+        }
+
+        if (quantity != null) query = quantity.Apply(query, i => (decimal)i.Quantity);
+        if (purchasePrice != null) query = purchasePrice.Apply(query, i => i.PurchasePrice);
+        if (listingPrice != null) query = listingPrice.Apply(query, i => i.ListingPrice);
 
         return ApplySort(query, sortBy, sortDescending);
     }

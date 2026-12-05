@@ -1,67 +1,51 @@
 import { Component } from '@angular/core';
 import { ICellRendererAngularComp } from 'ag-grid-angular';
 import { ICellRendererParams } from 'ag-grid-community';
-import { CommonModule } from '@angular/common';
+
+/**
+ * Lingua per esteso. Card Trader e le inserzioni salvano a volte il nome ("Italian"), a volte il
+ * codice ("it", "zh-CN", "kr"): i codici noti si traducono, gli altri restano come sono.
+ */
+const LANGUAGE_NAMES: Record<string, string> = {
+  'en': 'English',
+  'it': 'Italian',
+  'fr': 'French',
+  'de': 'German',
+  'es': 'Spanish',
+  'pt': 'Portuguese',
+  'ja': 'Japanese',
+  'jp': 'Japanese',
+  'ru': 'Russian',
+  'zh': 'Chinese',
+  'cn': 'Chinese',
+  'zh-cn': 'Chinese (S)',
+  'zh-tw': 'Chinese (T)',
+  'tw': 'Chinese (T)',
+  'ko': 'Korean',
+  'kr': 'Korean'
+};
 
 @Component({
-    selector: 'app-language-cell-renderer',
-    standalone: true,
-    imports: [CommonModule],
-    template: `
-    <div class="language-cell">
-      <span [class]="'fi fi-' + getFlagCode()" [title]="params.value"></span>
-      <span class="lang-text" *ngIf="showText">{{ params.value }}</span>
-    </div>
-  `,
-    styles: [`
-    .language-cell {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .fi {
-      font-size: 1.2em;
-      border-radius: 2px;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.2);
-    }
-    .lang-text {
-        font-size: 0.9em;
-    }
-  `]
+  selector: 'app-language-cell-renderer',
+  standalone: true,
+  template: `<span [title]="params.value ?? ''">{{ label }}</span>`
 })
 export class LanguageCellRendererComponent implements ICellRendererAngularComp {
-    params!: ICellRendererParams;
-    showText = false;
+  params!: ICellRendererParams;
+  label = '';
 
-    agInit(params: ICellRendererParams): void {
-        this.params = params;
-        // Optional: show text if column is wide enough or configured
-    }
+  agInit(params: ICellRendererParams): void {
+    this.setParams(params);
+  }
 
-    refresh(params: ICellRendererParams): boolean {
-        this.params = params;
-        return true;
-    }
+  refresh(params: ICellRendererParams): boolean {
+    this.setParams(params);
+    return true;
+  }
 
-    getFlagCode(): string {
-        const lang = this.params.value?.toLowerCase() || '';
-        // Map language codes to country codes for flag-icons
-        const map: { [key: string]: string } = {
-            'en': 'us', // Assuming English is US, or could be 'gb'
-            'it': 'it',
-            'fr': 'fr',
-            'de': 'de',
-            'es': 'es',
-            'pt': 'pt',
-            'ja': 'jp',
-            'jp': 'jp',
-            'ru': 'ru',
-            'zh': 'cn',
-            'cn': 'cn',
-            'ko': 'kr',
-            'kr': 'kr',
-            'tw': 'tw'
-        };
-        return map[lang] || lang;
-    }
+  private setParams(params: ICellRendererParams): void {
+    this.params = params;
+    const value = (params.value ?? '').toString();
+    this.label = LANGUAGE_NAMES[value.toLowerCase()] ?? value;
+  }
 }

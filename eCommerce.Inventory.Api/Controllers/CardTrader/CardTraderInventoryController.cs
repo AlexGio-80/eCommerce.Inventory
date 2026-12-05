@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using eCommerce.Inventory.Application.Interfaces;
 using eCommerce.Inventory.Domain.Entities;
 using eCommerce.Inventory.Infrastructure.ExternalServices.CardTrader.Services;
+using eCommerce.Inventory.Infrastructure.Persistence;
 using eCommerce.Inventory.Infrastructure.Services;
 
 namespace eCommerce.Inventory.Api.Controllers.CardTrader;
@@ -43,6 +44,14 @@ public class CardTraderInventoryController : ControllerBase
         [FromQuery] string? expansionCode = null,
         [FromQuery] string? sortBy = null,
         [FromQuery] string? sortDir = null,
+        [FromQuery] string? tag = null,
+        [FromQuery] string? collectorNumber = null,
+        [FromQuery] string? quantity = null,
+        [FromQuery] string? quantityJoin = null,
+        [FromQuery] string? purchasePrice = null,
+        [FromQuery] string? purchasePriceJoin = null,
+        [FromQuery] string? listingPrice = null,
+        [FromQuery] string? listingPriceJoin = null,
         CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Getting inventory items - page: {Page}, pageSize: {PageSize}, searchTerm: {SearchTerm}, sort: {SortBy} {SortDir}",
@@ -56,7 +65,11 @@ public class CardTraderInventoryController : ControllerBase
 
         var query = repository.GetFilteredQuery(
             searchTerm, cardName, expansionName, condition, language, expansionCode,
-            sortBy, string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase));
+            sortBy, string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase),
+            tag, collectorNumber,
+            NumberFilter.Parse(quantity, quantityJoin),
+            NumberFilter.Parse(purchasePrice, purchasePriceJoin),
+            NumberFilter.Parse(listingPrice, listingPriceJoin));
 
         // Get total count
         var filteredTotalCount = await query.CountAsync(cancellationToken);

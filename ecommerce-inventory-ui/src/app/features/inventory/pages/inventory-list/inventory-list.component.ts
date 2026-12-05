@@ -21,6 +21,7 @@ import { InventoryEditDto, PendingListingsService } from '../../../products/serv
 
 import { ImageCellRendererComponent } from '../../../../shared/components/image-cell-renderer/image-cell-renderer.component';
 import { ConditionCellRendererComponent } from '../../../../shared/components/condition-cell-renderer/condition-cell-renderer.component';
+import { BoolIconCellRendererComponent } from '../../../../shared/components/bool-icon-cell-renderer/bool-icon-cell-renderer.component';
 import { LanguageCellRendererComponent } from '../../../../shared/components/language-cell-renderer/language-cell-renderer.component';
 
 /** Valori della maschera "Nuovo Prodotto", per le celle modificabili. */
@@ -161,31 +162,34 @@ export class InventoryListComponent implements OnInit {
       headerName: 'Foil',
       field: 'isFoil',
       sortable: true,
-      filter: true,
+      filter: false,
       editable: (p) => this.canEdit(p.data),
       cellEditor: 'agSelectCellEditor',
       cellEditorParams: { values: [true, false], formatValue: (v: boolean) => v ? 'Yes' : 'No' },
       width: 80,
-      cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
+      cellRenderer: BoolIconCellRendererComponent,
+      cellRendererParams: { icon: 'auto_awesome', color: '#ffb300', title: 'Foil' }
     },
     {
       headerName: 'Signed',
       field: 'isSigned',
       sortable: true,
-      filter: true,
+      filter: false,
       editable: (p) => this.canEdit(p.data),
       cellEditor: 'agSelectCellEditor',
       cellEditorParams: { values: [true, false], formatValue: (v: boolean) => v ? 'Yes' : 'No' },
       width: 80,
-      cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
+      cellRenderer: BoolIconCellRendererComponent,
+      cellRendererParams: { icon: 'draw', color: '#1565c0', title: 'Firmata' }
     },
     {
       headerName: 'Altered',
       field: 'isAltered',
       sortable: true,
-      filter: true,
+      filter: false,
       width: 80,
-      cellRenderer: (params: any) => params.value ? 'Yes' : 'No'
+      cellRenderer: BoolIconCellRendererComponent,
+      cellRendererParams: { icon: 'brush', color: '#8e24aa', title: 'Alterata' }
     },
     {
       headerName: 'Tag',
@@ -397,6 +401,19 @@ export class InventoryListComponent implements OnInit {
     if (filterModel['blueprint.expansion.code']) {
       filters.expansionCode = filterModel['blueprint.expansion.code'].filter;
     }
+    if (filterModel['tag']) {
+      filters.tag = filterModel['tag'].filter;
+    }
+    if (filterModel['blueprint.fixedProperties']) {
+      filters.collectorNumber = filterModel['blueprint.fixedProperties'].filter;
+    }
+    for (const [field, key] of [['quantity', 'quantity'], ['purchasePrice', 'purchasePrice'], ['listingPrice', 'listingPrice']]) {
+      const number = this.numberFilter(filterModel[field]);
+      if (number) {
+        filters[key] = number.spec;
+        if (number.join) filters[key + 'Join'] = number.join;
+      }
+    }
     if (filterModel['condition']) {
       filters.condition = filterModel['condition'].filter;
     }
@@ -405,6 +422,20 @@ export class InventoryListComponent implements OnInit {
     }
 
     return filters;
+  }
+
+  /**
+   * Filtro numerico di AG Grid nel formato del server: "tipo:valore[:valoreFinale]", più
+   * condizioni separate da ";" e unite da AND/OR.
+   */
+  private numberFilter(model: any): { spec: string; join?: string } | null {
+    if (!model) return null;
+    const conditions: any[] = model.conditions ?? [model];
+    const parts = conditions
+      .filter(c => c?.type && c.filter != null)
+      .map(c => c.filterTo != null ? `${c.type}:${c.filter}:${c.filterTo}` : `${c.type}:${c.filter}`);
+    if (parts.length === 0) return null;
+    return { spec: parts.join(';'), join: model.operator };
   }
 
   saveGridState(): void {
