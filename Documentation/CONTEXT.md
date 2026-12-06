@@ -9,7 +9,7 @@
 ## Stato Attuale
 
 **Branch principale:** `master`
-**Ultimo aggiornamento:** 2026-12-05
+**Ultimo aggiornamento:** 2026-12-06
 **Fase:** In produzione (uso quotidiano attivo)
 
 ### Cosa funziona adesso
@@ -70,7 +70,7 @@
 - Colonna fissa "Suggerito": l'ultimo calcolo dell'autopricer per la riga (`PriceChangeLogs`, niente chiamate a Card Trader; bulk fino a una decina di giorni). Arancione con ▲/▼ se diverso, clic per metterlo in coda; "poche offerte" quando il mercato non bastava
 - Selezione delle righe e barra: Applica il suggerito, Imposta prezzo, Imposta tag, in coda in un colpo (`inventory-edit/bulk`, tutte o nessuna). Niente "seleziona tutto" (limite del modello a blocchi di AG Grid)
 - Cestino: chiude l'inserzione su Card Trader subito, come in "Le mie inserzioni"
-- Lingua per esteso (anche i codici come `zh-CN`, `kr`) e icone per foil, firmata e alterata, come negli Articoli da preparare. Le bandiere non c'erano mai state: `flag-icons` non è installato
+- Bandiera della lingua (flag-icons dal CDN in `index.html`), riconosciuta sia dal codice (`en`, `zh-CN`, `kr`) sia dal nome (`English`), con la scritta se la lingua non è nota; icone per foil, firmata e alterata, come negli Articoli da preparare
 
 **Report e altre pagine**
 - Dashboard (Overview e Redditività per Tag), Report Vendite, Report Inventario (slow-movers), Redditività per Tag con dettaglio per espansione. Il costo d'acquisto viene da un servizio unico (`PurchaseCostService`): delle modifiche fatte dalla maschera contano solo le copie aggiunte
