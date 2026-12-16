@@ -313,8 +313,13 @@ Le credenziali SMTP le imposta l'utente nella configurazione di produzione.
   Merfolk vs Goblins, trend 3 € senza offerte, +510%), mentre le opportunità vere arrivavano al +215%.
   Non serve un filtro sulla copertura: sotto il 90% la decisione è già "Dati incompleti", non "Apri".
 - **Un avviso scatta quando la condizione diventa vera** (`AlertRuleMatch` tiene i prodotti per cui è
-  già vera): niente avvisi ripetuti ogni giorno; se la condizione smette di essere vera e poi lo
-  ridiventa, l'avviso scatta di nuovo. Cambiando la condizione di una regola lo stato riparte da zero.
+  già vera): niente avvisi ripetuti ogni giorno. Se la condizione smette di essere vera il prodotto
+  resta ricordato per **14 giorni** (`NotMatchingSince`): se rientra prima non c'è un avviso nuovo,
+  dopo sì. Serve per i prodotti che oscillano intorno alla soglia e per i nuovi minimi di pochi
+  centesimi, che a dicembre 2026 si rinotificavano a 2–9 giorni di distanza. Cambiando la condizione
+  di una regola lo stato riparte da zero.
+- **Prodotti già comprati e ancora chiusi**: l'avviso arriva lo stesso (a volte se ne comprano altre
+  copie), ma la riga finisce con "ne hai già N chiusi" (acquisti con `OpenedAt` vuoto).
 - Valutazione ogni mattina nel worker dopo la classifica delle opportunità, e a richiesta ("Valuta ora").
 - **Email**: un unico riepilogo per giro con tutti gli avvisi nuovi, via SMTP (`SmtpEmailSender`,
   sezione `Email` della configurazione, solo in uscita). L'esito (inviata / errore) resta su ogni
@@ -334,7 +339,8 @@ sottotipo, uscite degli ultimi N giorni compresi i preordini; i case sono sempre
   valgono poco (gli otto sotto 280 € sono tutti "Tieni sigillato"). Si usano confronti relativi: con
   il valore delle carte ("apertura conveniente") o con la storia del prodotto.
 - Nuovo tipo **prezzo al minimo**: trend al valore più basso degli ultimi N giorni, solo per i prodotti
-  il cui storico parte prima della finestra.
+  il cui storico parte prima della finestra. Dal 14/12/2026 il trend deve stare **almeno l'1% sotto il
+  minimo precedente**: metà dei minimi segnalati erano cali di pochi centesimi (es. 280,21 → 280,04 €).
 - **Un avviso per regola e per giro**, con l'elenco dei prodotti (i primi 15, ordinati dal più
   interessante): con regole generiche decine di prodotti possono scattare insieme.
 - **Regole predefinite** create una volta dalla migration `AddAlertRuleScopes` (se cancellate non

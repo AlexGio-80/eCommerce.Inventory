@@ -41,6 +41,19 @@ public class AlertService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Per quanto un prodotto uscito dalla condizione resta ricordato: se rientra prima non c'è un avviso
+    /// nuovo. Le rinotifiche osservate (prodotti che oscillano intorno alla soglia, nuovi minimi di pochi
+    /// centesimi) arrivavano a 2–9 giorni di distanza.
+    /// </summary>
+    public static readonly TimeSpan RenotifySilence = TimeSpan.FromDays(14);
+
+    /// <summary>
+    /// "Prezzo al minimo": di quanto il trend deve stare sotto il minimo precedente perché valga come
+    /// minimo nuovo. A dicembre 2026 metà dei minimi segnalati erano cali dello 0,06–0,6%.
+    /// </summary>
+    public const decimal MinNewLowMarginPercent = 1m;
+
     /// <exception cref="InvalidOperationException">Se un'altra valutazione è in corso.</exception>
     public async Task<AlertEvaluationResult> EvaluateAsync(CancellationToken cancellationToken = default)
     {
@@ -54,13 +67,15 @@ public class AlertService
             var created = new List<AlertNotification>();
             var digest = new List<DigestEntry>();
 
+            var now = DateTime.UtcNow;
+
             foreach (var rule in rules)
             {
-                var current = Matches(rule, context);
+                var current = MatchesWithOwned(rule, context);
                 var previous = await _db.AlertRuleMatches.Where(m => m.AlertRuleId == rule.Id).ToListAsync(cancellationToken);
-                var previousIds = previous.Select(m => m.SealedProductId).ToHashSet();
+                var previousById = previous.ToDictionary(m => m.SealedProductId);
 
-                var fresh = current.Where(m => !previousIds.Contains(m.ProductId)).ToList();
+                var fresh = current.Where(m => !previousById.ContainsKey(m.ProductId)).ToList();
                 foreach (var match in fresh)
                     _db.AlertRuleMatches.Add(new AlertRuleMatch { AlertRuleId = rule.Id, SealedProductId = match.ProductId });
 
@@ -72,9 +87,16 @@ public class AlertService
                     if (notification.EmailRequested) digest.Add(BuildDigestEntry(notification, fresh, context));
                 }
 
-                // Condizione non più vera: se lo ridiventa, l'avviso scatta di nuovo.
                 var currentIds = current.Select(m => m.ProductId).ToHashSet();
-                _db.AlertRuleMatches.RemoveRange(previous.Where(m => !currentIds.Contains(m.SealedProductId)));
+                foreach (var match in previous)
+                {
+                    if (currentIds.Contains(match.SealedProductId))
+                        match.NotMatchingSince = null; // rientrato entro il periodo di silenzio: nessun avviso
+                    else if (match.NotMatchingSince == null)
+                        match.NotMatchingSince = now;
+                    else if (now - match.NotMatchingSince.Value >= RenotifySilence)
+                        _db.AlertRuleMatches.Remove(match); // se ridiventa vera, l'avviso scatta di nuovo
+                }
 
                 rule.LastEvaluatedAt = DateTime.UtcNow;
             }
@@ -214,6 +236,7 @@ public class AlertService
     public async Task<List<AlertRuleDto>> ListRulesAsync(CancellationToken cancellationToken = default)
     {
         var matches = await _db.AlertRuleMatches.AsNoTracking()
+            .Where(m => m.NotMatchingSince == null)
             .GroupBy(m => m.AlertRuleId)
             .Select(g => new { RuleId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.RuleId, x => x.Count, cancellationToken);
@@ -331,7 +354,8 @@ public class AlertService
         Dictionary<int, decimal?> TrendWeekAgo,
         Dictionary<int, List<(DateOnly Date, decimal Trend)>> History,
         Dictionary<int, DateOnly> FirstSeen,
-        List<SealedOpportunity> Opportunities);
+        List<SealedOpportunity> Opportunities,
+        Dictionary<int, int> OwnedSealed);
 
     private async Task<EvaluationContext> LoadContextAsync(List<AlertRule> rules, CancellationToken cancellationToken)
     {
@@ -395,7 +419,15 @@ public class AlertService
             ? new List<SealedOpportunity>()
             : await _db.SealedOpportunities.AsNoTracking().Where(o => o.Date == lastDate).ToListAsync(cancellationToken);
 
-        return new EvaluationContext(products, cardmarketNames, latest, trendWeekAgo, history, firstSeen, opportunities);
+        // Copie già comprate e ancora chiuse: l'avviso lo dice, così si capisce subito se interessa
+        // comprarne altre o se è un prodotto che si ha già.
+        var ownedSealed = await _db.ProductPurchases.AsNoTracking()
+            .Where(p => p.OpenedAt == null)
+            .GroupBy(p => p.SealedProductId)
+            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(p => p.Quantity) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Quantity, cancellationToken);
+
+        return new EvaluationContext(products, cardmarketNames, latest, trendWeekAgo, history, firstSeen, opportunities, ownedSealed);
     }
 
     /// <param name="SortKey">Per ordinare l'elenco nell'avviso: prima i prodotti più interessanti.</param>
@@ -414,6 +446,13 @@ public class AlertService
             && (rule.Subtype == null || p.Subtype == rule.Subtype)
             && (rule.RecentReleaseDays == null || (p.ReleaseDate is { } release && release >= today.AddDays(-rule.RecentReleaseDays.Value))));
     }
+
+    private static List<Match> MatchesWithOwned(AlertRule rule, EvaluationContext context) =>
+        Matches(rule, context)
+            .Select(m => context.OwnedSealed.TryGetValue(m.ProductId, out var owned) && owned > 0
+                ? m with { Detail = $"{m.Detail} — ne hai già {owned} {(owned == 1 ? "chiuso" : "chiusi")}" }
+                : m)
+            .ToList();
 
     private static List<Match> Matches(AlertRule rule, EvaluationContext context)
     {
@@ -486,8 +525,10 @@ public class AlertService
                     if (!context.FirstSeen.TryGetValue(cmId, out var first) || first > today.AddDays(-window)) break;
                     if (price.Trend is not > 0 || !context.History.TryGetValue(cmId, out var points)) break;
 
+                    // Serve un minimo vero: un trend sceso di pochi centesimi sotto il precedente
+                    // (es. 280,21 → 280,04 €) non è un'occasione.
                     var previousMin = points.Where(p => p.Date < today).Select(p => p.Trend).DefaultIfEmpty(decimal.MaxValue).Min();
-                    if (previousMin != decimal.MaxValue && price.Trend.Value < previousMin)
+                    if (previousMin != decimal.MaxValue && price.Trend.Value <= previousMin * (1 - MinNewLowMarginPercent / 100m))
                         result.Add(new Match(info.Id, info.Name, info.MainSetCode,
                             $"trend {Euro(price.Trend.Value)}, il più basso degli ultimi {window} giorni (minimo precedente {Euro(previousMin)})",
                             (previousMin - price.Trend.Value) / previousMin * 100m));

@@ -73,9 +73,10 @@ public enum AlertRuleType
 }
 
 /// <summary>
-/// Prodotto per cui una regola è vera dall'ultima valutazione. Serve a far scattare l'avviso solo
-/// quando la condizione diventa vera: quando smette di esserlo la riga si cancella, e se torna vera
-/// l'avviso scatta di nuovo.
+/// Prodotto per cui una regola è vera (o lo è stata da poco). Serve a far scattare l'avviso solo
+/// quando la condizione diventa vera. Quando smette di esserlo la riga resta, con
+/// <see cref="NotMatchingSince"/>, per 14 giorni: se il prodotto rientra in quel periodo non c'è un
+/// avviso nuovo (prodotti che oscillano intorno alla soglia); dopo la riga si cancella.
 /// </summary>
 public class AlertRuleMatch
 {
@@ -84,6 +85,9 @@ public class AlertRuleMatch
     public AlertRule? AlertRule { get; set; }
     public int SealedProductId { get; set; }
     public DateTime MatchingSince { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Da quando la condizione non è più vera; null se lo è ancora.</summary>
+    public DateTime? NotMatchingSince { get; set; }
 }
 
 /// <summary>

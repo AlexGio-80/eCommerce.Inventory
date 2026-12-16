@@ -235,6 +235,9 @@ namespace eCommerce.Inventory.Infrastructure.Migrations
                     b.Property<DateTime>("MatchingSince")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("NotMatchingSince")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("SealedProductId")
                         .HasColumnType("int");
 

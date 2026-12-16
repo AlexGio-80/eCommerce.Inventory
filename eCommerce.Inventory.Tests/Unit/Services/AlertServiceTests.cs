@@ -38,7 +38,7 @@ public class AlertServiceTests
     }
 
     [Fact]
-    public async Task PriceBelow_FiresOnce_WhileTheConditionStaysTrue_AndAgainAfterItWasFalse()
+    public async Task PriceBelow_FiresOnce_WhileTheConditionStaysTrue_AndAgainAfterItWasFalseForTwoWeeks()
     {
         var box = await SeedBoxAsync(trend: 140.35m);
         var service = CreateService();
@@ -52,13 +52,64 @@ public class AlertServiceTests
 
         await SetTrendAsync(135m);
         await service.EvaluateAsync();
+        (await service.ListRulesAsync()).Single().MatchingCount.Should().Be(0, "il prodotto ricordato non soddisfa più la regola");
+        await PretendOutOfConditionForAsync(AlertService.RenotifySilence);
+        await service.EvaluateAsync();
         await SetTrendAsync(125m);
-        (await service.EvaluateAsync()).NewNotifications.Should().Be(1, "è tornata vera dopo essere stata falsa");
+        (await service.EvaluateAsync()).NewNotifications.Should().Be(1, "è tornata vera dopo due settimane di condizione falsa");
 
         var notification = (await service.ListNotificationsAsync(10)).Items.First();
         notification.Title.Should().Be("Play Box TRK sotto 130: Star Trek Play Booster Box");
         notification.SetCode.Should().Be("TRK");
         notification.Message.Should().Contain("125,00");
+    }
+
+    /// <summary>Retrodata l'uscita dalla condizione, come se fossero passati quei giorni.</summary>
+    private async Task PretendOutOfConditionForAsync(TimeSpan elapsed)
+    {
+        foreach (var match in await _db.AlertRuleMatches.Where(m => m.NotMatchingSince != null).ToListAsync())
+            match.NotMatchingSince = DateTime.UtcNow - elapsed;
+        await _db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ProductOscillatingAroundTheThreshold_IsNotNotifiedAgainWithinTwoWeeks()
+    {
+        var box = await SeedBoxAsync(trend: 128m);
+        var service = CreateService();
+        await service.SaveRuleAsync(null, new AlertRuleInput("Play Box TRK sotto 130", AlertRuleType.PriceBelow, box.Id, null, null, 130m, false, true, false));
+        (await service.EvaluateAsync()).NewNotifications.Should().Be(1);
+
+        await SetTrendAsync(131m);
+        await service.EvaluateAsync();
+        await PretendOutOfConditionForAsync(TimeSpan.FromDays(9));
+        await SetTrendAsync(129m);
+
+        (await service.EvaluateAsync()).NewNotifications.Should().Be(0, "fuori dalla condizione da 9 giorni: rientro silenzioso");
+        (await service.ListRulesAsync()).Single().MatchingCount.Should().Be(1);
+
+        // Il rientro azzera il periodo: un'altra uscita ricomincia a contare da capo.
+        await SetTrendAsync(131m);
+        await service.EvaluateAsync();
+        await SetTrendAsync(129m);
+        (await service.EvaluateAsync()).NewNotifications.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ProductAlreadyBoughtAndStillSealed_IsNotifiedWithTheCopiesOwned()
+    {
+        var box = await SeedBoxAsync(trend: 100m);
+        _db.ProductPurchases.AddRange(
+            new ProductPurchase { SealedProductId = box.Id, Quantity = 2, UnitPrice = 140m },
+            new ProductPurchase { SealedProductId = box.Id, Quantity = 4, UnitPrice = 140m },
+            new ProductPurchase { SealedProductId = box.Id, Quantity = 3, UnitPrice = 140m, OpenedAt = Today.AddDays(-5) });
+        await _db.SaveChangesAsync();
+        var service = CreateService();
+        await service.SaveRuleAsync(null, new AlertRuleInput("Sotto 130", AlertRuleType.PriceBelow, box.Id, null, null, 130m, false, true, false));
+
+        await service.EvaluateAsync();
+
+        (await service.ListNotificationsAsync(10)).Items.Single().Message.Should().EndWith("— ne hai già 6 chiusi", "le 3 copie aperte non contano");
     }
 
     [Fact]
@@ -243,6 +294,21 @@ public class AlertServiceTests
         var notification = (await service.ListNotificationsAsync(10)).Items.Single();
         notification.Title.Should().Be("Al minimo di 30 giorni: LOW play box");
         notification.Message.Should().Contain("95,00");
+    }
+
+    [Fact]
+    public async Task PriceAtLow_IgnoresANewLowOfAFewCents()
+    {
+        // 280,04 € contro il minimo precedente di 280,21 €: −0,06%, non è un minimo vero.
+        await AddBoxAsync("RFC", Today.AddDays(-60), "collector", 1, 280.04m, (35, 300m), (4, 280.21m));
+        // 277,40 € contro 280,21 €: −1,0%, basta.
+        await AddBoxAsync("TRK", Today.AddDays(-60), "collector", 2, 277.40m, (35, 300m), (4, 280.21m));
+        var service = CreateService();
+        await service.SaveRuleAsync(null, new AlertRuleInput("Al minimo di 30 giorni", AlertRuleType.PriceAtLow, null, null, "booster_box", 30m, false, true, false));
+
+        await service.EvaluateAsync();
+
+        (await service.ListNotificationsAsync(10)).Items.Single().Title.Should().Be("Al minimo di 30 giorni: TRK collector box");
     }
 
     [Fact]
