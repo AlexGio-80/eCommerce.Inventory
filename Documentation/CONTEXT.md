@@ -9,7 +9,7 @@
 ## Stato Attuale
 
 **Branch principale:** `master`
-**Ultimo aggiornamento:** 2026-12-06
+**Ultimo aggiornamento:** 2026-12-16
 **Fase:** In produzione (uso quotidiano attivo)
 
 ### Cosa funziona adesso
@@ -39,7 +39,7 @@
 - **Profilo in produzione, scelto dall'utente:** rialzo massimo 10.000%, ribasso massimo 80%, variazione libera 0,15 €, minimo 4 offerte comparabili, solo venditori Card Trader Zero. "N-esima più bassa" in tutte le fasce (2ª offerta, 3ª sopra 100 €), con ripieghi configurati
 
 **Pagina "Acquisti": analisi dei prodotti sigillati.** Dettaglio in `Documentation/Features/004-AnalisiAcquistoProdotti.md`
-- Dati: listino pubblico Cardmarket ogni mattina alle 07:00 (`CardmarketImportWorker`); catalogo sigillati e composizione delle buste da MTGJSON
+- Dati: listino pubblico Cardmarket ogni mattina alle 07:00 (`CardmarketImportWorker`); catalogo sigillati e composizione delle buste da MTGJSON. Se il listino del giorno non è ancora uscito (succede circa un giorno su cinque, a volte per due giorni di fila), l'import si ritenta ogni 2 ore fino alle 20:00 (`CardmarketImport:RetryEveryMinutes`, `RetryUntil`, dal 10/12, verificato); un tentativo a vuoto non rifà il resto del giro
 - Analisi uscita: convenienza fra formati, valore atteso dell'apertura (prezzi CM e CT affiancati, fattore "prezzo realizzato", quota venduta per fascia, costo per carta, costi di vendita 15%), decisione Apri / Tieni sigillato / Dati incompleti / Prezzo CM dubbio / Non giocabili. Trend CM fino a 0,05 € = prezzo di riempimento, quindi "Prezzo CM dubbio"
 - Opportunità: classifica giornaliera di tutte le uscite, filtro "Resa massima %", piano d'acquisto su Card Trader per venditore, con "Metti nel carrello Card Trader" (via API, non compra) e "Apri tutti" su Card Trader o Cardmarket
 - Aperture (bilancio reale per Tag) e Registro acquisti (ricerca su tutto il catalogo per nome Cardmarket, costo per carta, previsione salvata all'apertura, colonna "Oggi conviene" per i non aperti, sul prezzo pagato e aggiornata ogni mattina con la classifica delle 07:00: Apri o Vendi sigillato appena la strada migliore ripaga il prezzo, altrimenti Tieni; colonna "Venduto": incassato netto delle carte vendute col Tag, diviso in proporzione al costo fra gli acquisti con lo stesso Tag, verde se ha ripagato il Totale e rosso se no, con le vendite CT Zero che entrano a settimana con l'ordine "Ct connect" pagato; colonna "Ripagato %" per ordinare e filtrare i ripagati; link CT e CM accanto al nome del prodotto)
@@ -56,6 +56,10 @@
 - **Piano automatico**: il miglior insieme di prodotti per il budget (per prodotto, non per venditore), con cursore aprire/tenere e carrelli per negozio
 - **Acquisti già fatti** (08/11, verificato): in "Per venditore" ogni prodotto già nel registro mostra venduto sul costo e "ripagato"; quelli già comprati e non ancora ripagati (anche se non ancora aperti) non si propongono da aprire e sono elencati nel riepilogo. Se le aperture deboli portano il netto di un venditore sotto la soglia, si tolgono quelle invece di scartare il venditore
 - **"Registra l'acquisto"** (dal 21/10, verificato con un ordine vero): su ogni ordine e su ogni riga, anche nel piano d'acquisto di Opportunità. Una finestra con le righe dell'ordine, già compilate e modificabili, scrive il registro acquisti in un colpo solo: spedizione ripartita sui prezzi, Tag con la data d'acquisto (non per i "Tieni"), "Da tenere" per i tenuti. Wizards escluso
+
+**Osservatorio degli spike** (feature 008, Fase 0, dal 09/12: solo raccolta dati, niente pagine né avvisi). Dettaglio in `Documentation/Features/008-OsservatorioSpike.md`
+- Ogni mattina, sul listino Cardmarket completo, le singole con `Avg1 ≥ 2 × Avg30`, `Avg30` da 1 a 100 €, di espansioni dal 28/07/2003 (formato Modern), senza Art Series: le prime 30 per `Avg30` si seguono per 14 giorni (`SpikeWatches`, `SpikeWatchReadings`). Ogni giorno il prezzo CM dal listino; nei giorni 0, 1, 2, 3, 5, 7, 10, 14 le prime due offerte Card Trader non foil, in qualsiasi lingua e condizione, di tutti e dei soli CT Zero. Configurazione in `SpikeWatch`
+- Domanda a cui risponde: dopo uno spike su CM, il prezzo di vendita su CT resta abbastanza sopra quello d'acquisto su CM? Valutazione con una query a inizio gennaio 2027
 
 **App per smartphone** (sezione `/m`, PWA su Android, da fuori casa con Tailscale Serve). Dettaglio in `Documentation/Features/006-AppSmartphone.md`, guida d'accesso in `DEPLOY.md`
 - Scansiona (riconoscimento della carta dalla foto con Claude Sonnet 5.5 dal 17/10, circa 0,65 centesimi a carta; Opus 5.5 di riserva quando il set non si legge, cioè sulle carte vecchie, e ancora in confronto nel log per qualche giorno) e Cerca
@@ -79,6 +83,7 @@
 
 ### Cosa è in sospeso / da verificare
 
+- **Osservatorio degli spike (dal 09/12):** a inizio gennaio 2027 query di valutazione (doc 008, criteri di accettazione): per giorno dal segnale, quante carte hanno `CtZeroSecond × (1 − commissione) − CmTrend` sopra 0 e sopra il 20%. Al 16/12 metà delle carte prese ha offerte su CT; le altre sono soprattutto promo Prerelease e Collectors che esistono quasi solo foil (la Fase 0 conta solo il non foil): possibile ritocco
 - **Pianificatore del budget in prova dall'utente (dal 17/10):** l'utente lo usa qualche giorno e poi si rivede: sistemazioni e migliorie, taratura delle soglie (traino 50%, altri 33%, netto 20%). "Registra l'acquisto" fatto il 21/10; resta facoltativo il budget che si scala con gli acquisti. Da sapere: durante "Cerca i venditori" la maschera "Nuovo Prodotto" può aspettare una decina di secondi (17/10: due attese di 12 s), perché la lettura lascia alla maschera solo 5 richieste al minuto; "Metti nel carrello Card Trader" aggiunge una copia per offerta; Cardmarket si compra a mano dal sito; i venditori incollati con più di 7 giorni sono in arancione
 - **Avvio del servizio dopo il riavvio del PC (24/10):** Windows l'ha dato due volte per fallito dopo 30 s di attesa (eventi 7009/7000), perché il controllo delle migration in `Program.cs` arriva prima che il servizio risponda. Impostato il riavvio automatico (`sc failure`, 3 tentativi a 1 minuto, `failureflag` attivo). Al prossimo riavvio del PC controllare che riparta da solo; se no, far rispondere il servizio prima delle migration
 - **Confronto Sonnet/Opus sul riconoscimento:** dal 17/10 il riconoscimento usa Sonnet 5.5 e Opus 5.5 gira in confronto (`Scan:CompareModels`, righe `Confronto modelli` nel log). Al 21/10 solo 4 scansioni: 2 uguali e giuste, 1 carta vecchia passata a Opus di riserva come previsto, 1 Iron Star italiana sbagliata da tutti e due in modo diverso (Sonnet FBB, Opus 4ED, era FWB). Opus non ha fatto meglio. Se non ci sono differenze, togliere `Scan:CompareModels` da `appsettings.Production.json` (serve un riavvio)
@@ -103,6 +108,8 @@
 
 | Data | Decisione | Perché |
 |------|-----------|--------|
+| 2026-12-09 | Osservatorio degli spike CM → CT come sola raccolta dati per 3-4 settimane, prima di qualsiasi avviso; carte del formato Modern sotto i 100 €, offerte CT in ogni lingua e condizione | L'analisi del 09/12 ha mostrato che il listino CM come segnale "compra e tieni" arriva tardi (solo il 9% sale ancora del 30%) e che lo scarto CT/CM non è misurabile con i dati esistenti. Senza filtri i posti andavano a Power, Alpha/Beta, terre cinesi e Art Series, senza mercato su CT. Lingua e condizione larghe per scelta dell'utente: quando una carta sale si vendono bene anche le copie meno belle, conta il prezzo d'acquisto |
+| 2026-12-10 | Import del listino Cardmarket ritentato in giornata | Cardmarket a volte pubblica il listino tardi o salta il giorno: col solo giro delle 07:00 si perdeva la giornata di storico, classifica e avvisi |
 | 2026-12-04 | Griglia Inventario: modifiche in coda come dalla maschera, cancellazione immediata; prezzo suggerito dall'ultimo calcolo salvato, non dal vivo | Scelte dell'utente: le modifiche si confermano dalla coda. Un calcolo dal vivo costa una chiamata a Card Trader per carta: con 20 al minuto, 5 minuti per 100 righe |
 | 2026-11-24 | Prezzo Card Trader letto sia da `price_cents` sia dall'oggetto `price`, su mercato ed export | Card Trader ha cambiato il mercato senza preavviso; se cambia anche l'export, la sincronizzazione scriverebbe 0 su ogni inserzione |
 | 2026-11-20 | "Chi lo vende": il prodotto voluto entra sempre, senza traino né netto minimo; venditori per costo effettivo | L'utente compra certi prodotti a prescindere dalla resa: la spedizione la paga quello, e un venditore un po' più caro con altro da rivendere può convenire di più |
@@ -148,7 +155,7 @@
 - **Il database di sviluppo è quello di produzione** (`eCommerceInventory` anche in `appsettings.Development.json`). Per provare codice con migration, o un'operazione rischiosa, si lavora su una copia ripristinata dal backup (procedura in fondo)
 - **Un fix fatto in un worktree va pubblicato dopo averlo portato sul `master` di `C:\Lavoro\eCommerce.Inventory`.** `publish.ps1` compila la cartella da cui parte, e il servizio gira da `Publish\api` di quella cartella. Il 12/10 una pubblicazione dal checkout principale, rimasto indietro, ha lasciato fuori dalla produzione fino al 15/10 un fix già "verificato". Prima di lavorare: `git log master..origin/master`
 - **`publish.ps1` cancella e ricrea la cartella `Publish`, ma dal 2026-10-17 conserva `Publish/api/logs` e `serilog-selflog.txt`** (li sposta in `Publish.logs-keep` e li rimette subito). I log dei giorni precedenti al 17/10 sono solo negli zip di backup (`InventoryBackup_Complete_*.zip`, cartella `Logs/`). Lo script ferma il servizio prima di compilare: durante la pubblicazione (qualche minuto) il servizio non risponde
-- **Pubblicare dopo le 09:30:** il riavvio del servizio interrompe la sincronizzazione notturna se è ancora in corso
+- **Pubblicare a sincronizzazione notturna finita** (riga "Sync completed" o "Sync FAILED" nel log di oggi): il riavvio del servizio la interrompe. Il 09/12 è finita alle 11:33, il 14 e il 15/12 era ancora in corso alle 10:00 e alle 08:49, quindi l'orario fisso non basta. Se si pubblica prima, rilanciare dalla pagina della sincronizzazione la sincronizzazione completa
 - **Le migration si applicano da sole all'avvio.** Il log elenca quelle da applicare prima di farlo. Generarle con `dotnet ef migrations add ... --context ApplicationDbContext` (il progetto ha due contesti per via di Health Checks UI)
 - **⚠️ Migration con colonne bool o con default:** EF le aggiunge con default `false`/0, quindi le righe già a database non ereditano il default definito in C#. Serve un `UPDATE` esplicito o il default scritto a mano nella migration
 - **⚠️ `POST /api/cardtrader/sync/products` e `/orders` non scrivono a database:** restituiscono solo un conteggio. Per una sincronizzazione reale serve `POST /api/cardtrader/sync` con i flag della sezione (`{"syncInventory": true, ...}`)

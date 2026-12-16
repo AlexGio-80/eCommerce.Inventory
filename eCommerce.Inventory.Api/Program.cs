@@ -290,6 +290,7 @@ builder.Services.AddHostedService<eCommerce.Inventory.Infrastructure.BackgroundJ
 builder.Services.AddScoped<ProductPurchaseService>();
 builder.Services.AddScoped<ExternalLotService>();
 builder.Services.AddScoped<HoldStockService>();
+builder.Services.AddScoped<SpikeWatchService>();
 builder.Services.AddScoped<SealedOpportunityService>();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<AlertService>();

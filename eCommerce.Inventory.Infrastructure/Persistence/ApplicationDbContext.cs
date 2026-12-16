@@ -52,6 +52,8 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<SecretLairShopProduct> SecretLairShopProducts { get; set; }
     public DbSet<SecretLairShopCard> SecretLairShopCards { get; set; }
     public DbSet<SecretLairShopRun> SecretLairShopRuns { get; set; }
+    public DbSet<SpikeWatch> SpikeWatches { get; set; }
+    public DbSet<SpikeWatchReading> SpikeWatchReadings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -488,6 +490,23 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
             entity.Property(p => p.IdProduct).ValueGeneratedNever();
             foreach (var property in new[] { "Trend", "Low", "TrendFoil", "LowFoil" })
                 entity.Property<decimal?>(property).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<SpikeWatch>(entity =>
+        {
+            foreach (var property in new[] { "Avg1", "Avg7", "Avg30", "Trend", "Low" })
+                entity.Property<decimal?>(property).HasPrecision(18, 2);
+            entity.HasOne(w => w.Blueprint).WithMany().HasForeignKey(w => w.BlueprintId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(w => new { w.IdProduct, w.SignalDate }).IsUnique();
+            entity.HasIndex(w => w.EndsOn);
+        });
+
+        modelBuilder.Entity<SpikeWatchReading>(entity =>
+        {
+            foreach (var property in new[] { "CmTrend", "CmLow", "CmAvg1", "CtLowest", "CtSecond", "CtZeroLowest", "CtZeroSecond" })
+                entity.Property<decimal?>(property).HasPrecision(18, 2);
+            entity.HasOne(r => r.SpikeWatch).WithMany(w => w.Readings).HasForeignKey(r => r.SpikeWatchId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(r => new { r.SpikeWatchId, r.Date }).IsUnique();
         });
 
         modelBuilder.Entity<CardTraderCardPrice>(entity =>

@@ -2037,6 +2037,114 @@ namespace eCommerce.Inventory.Infrastructure.Migrations
                     b.ToTable("SellerPlanSnapshots");
                 });
 
+            modelBuilder.Entity("eCommerce.Inventory.Domain.Entities.SpikeWatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal?>("Avg1")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("Avg30")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("Avg7")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BlueprintId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("EndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("IdProduct")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("Low")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly>("SignalDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal?>("Trend")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BlueprintId");
+
+                    b.HasIndex("EndsOn");
+
+                    b.HasIndex("IdProduct", "SignalDate")
+                        .IsUnique();
+
+                    b.ToTable("SpikeWatches");
+                });
+
+            modelBuilder.Entity("eCommerce.Inventory.Domain.Entities.SpikeWatchReading", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal?>("CmAvg1")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("CmLow")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("CmTrend")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("CtLowest")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("CtOffers")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CtReadAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("CtSecond")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("CtZeroLowest")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("CtZeroSecond")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int>("SpikeWatchId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SpikeWatchId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("SpikeWatchReadings");
+                });
+
             modelBuilder.Entity("eCommerce.Inventory.Domain.Entities.User", b =>
                 {
                     b.Property<int>("Id")
@@ -2350,6 +2458,28 @@ namespace eCommerce.Inventory.Infrastructure.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("eCommerce.Inventory.Domain.Entities.SpikeWatch", b =>
+                {
+                    b.HasOne("Blueprint", "Blueprint")
+                        .WithMany()
+                        .HasForeignKey("BlueprintId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Blueprint");
+                });
+
+            modelBuilder.Entity("eCommerce.Inventory.Domain.Entities.SpikeWatchReading", b =>
+                {
+                    b.HasOne("eCommerce.Inventory.Domain.Entities.SpikeWatch", "SpikeWatch")
+                        .WithMany("Readings")
+                        .HasForeignKey("SpikeWatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SpikeWatch");
+                });
+
             modelBuilder.Entity("Blueprint", b =>
                 {
                     b.Navigation("InventoryItems");
@@ -2420,6 +2550,11 @@ namespace eCommerce.Inventory.Infrastructure.Migrations
             modelBuilder.Entity("eCommerce.Inventory.Domain.Entities.SecretLairShopProduct", b =>
                 {
                     b.Navigation("Cards");
+                });
+
+            modelBuilder.Entity("eCommerce.Inventory.Domain.Entities.SpikeWatch", b =>
+                {
+                    b.Navigation("Readings");
                 });
 #pragma warning restore 612, 618
         }

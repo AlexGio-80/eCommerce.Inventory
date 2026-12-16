@@ -1,5 +1,7 @@
 using eCommerce.Inventory.Domain.Entities;
+using eCommerce.Inventory.Infrastructure.Persistence;
 using eCommerce.Inventory.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -15,6 +17,12 @@ namespace eCommerce.Inventory.Infrastructure.BackgroundJobs;
 /// <c>CardmarketImport:RunTime</c> (default 07:00). Gira anche all'avvio del servizio: dopo una
 /// pubblicazione o un riavvio il giorno non va perso, e se il listino è già stato importato
 /// l'import si ferma subito senza scaricare nulla.
+///
+/// Alcuni giorni Cardmarket pubblica il listino tardi (anche nel pomeriggio) o non lo pubblica. Se manca
+/// il listino del giorno, l'import si ritenta ogni <c>CardmarketImport:RetryEveryMinutes</c> minuti (default
+/// 120) fino alle <c>CardmarketImport:RetryUntil</c> (default 20:00). Un tentativo che non trova il listino
+/// nuovo si ferma lì: il resto del giro (catalogo, classifica, avvisi, Card Trader) riparte solo quando il
+/// listino arriva.
 /// </summary>
 public class CardmarketImportWorker : BackgroundService
 {
@@ -51,11 +59,18 @@ public class CardmarketImportWorker : BackgroundService
 
             while (!stoppingToken.IsCancellationRequested)
             {
-                var nextRun = GetNextRunTime();
-                _logger.LogInformation("Prossimo import listino Cardmarket previsto per {NextRun}", nextRun);
+                var guideMissing = await IsTodayGuideMissingAsync(stoppingToken);
+                var (nextRun, isRetry) = NextRun(DateTime.Now, Setting("RunTime", "07:00", new TimeSpan(7, 0, 0)), guideMissing,
+                    TimeSpan.FromMinutes(_configuration.GetValue("CardmarketImport:RetryEveryMinutes", 120)),
+                    Setting("RetryUntil", "20:00", new TimeSpan(20, 0, 0)));
+
+                if (isRetry)
+                    _logger.LogInformation("Listino Cardmarket di oggi non ancora pubblicato: nuovo tentativo alle {NextRun}", nextRun);
+                else
+                    _logger.LogInformation("Prossimo import listino Cardmarket previsto per {NextRun}", nextRun);
 
                 await Task.Delay(nextRun - DateTime.Now, stoppingToken);
-                await RunAsync(CardmarketImportTrigger.Scheduled, stoppingToken);
+                await RunAsync(isRetry ? CardmarketImportTrigger.Retry : CardmarketImportTrigger.Scheduled, stoppingToken);
             }
         }
         catch (OperationCanceledException)
@@ -71,7 +86,32 @@ public class CardmarketImportWorker : BackgroundService
         {
             using var scope = _scopeFactory.CreateScope();
             var importer = scope.ServiceProvider.GetRequiredService<CardmarketPriceImportService>();
-            await importer.ImportAsync(trigger, cancellationToken: stoppingToken);
+            var log = await importer.ImportAsync(trigger, cancellationToken: stoppingToken);
+
+            // Un tentativo in giornata che non trova il listino nuovo non rifà il resto del giro, già fatto
+            // stamattina sugli stessi dati.
+            if (trigger == CardmarketImportTrigger.Retry && log.Outcome != CardmarketImportOutcome.Succeeded)
+                return;
+
+            // Osservatorio degli spike (feature 008): sul listino appena scaricato, in un contesto nuovo
+            // perché quello dell'import tiene traccia di decine di migliaia di righe.
+            if (log.Outcome == CardmarketImportOutcome.Succeeded && importer.LastPriceGuide is { } guide)
+            {
+                try
+                {
+                    using var spikeScope = _scopeFactory.CreateScope();
+                    var spikes = spikeScope.ServiceProvider.GetRequiredService<SpikeWatchService>();
+                    await spikes.RecordFromPriceGuideAsync(guide.Guide.PriceGuides, guide.Date, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Osservatorio spike: segnali dal listino falliti");
+                }
+            }
         }
         catch (CardmarketImportAlreadyRunningException)
         {
@@ -126,21 +166,71 @@ public class CardmarketImportWorker : BackgroundService
         {
             _logger.LogError(ex, "Import del catalogo sigillati, dei dati delle buste MTGJSON o classifica delle opportunità falliti");
         }
+
+        // Osservatorio spike: mercato Card Trader delle carte seguite, per ultimo perché è il passo più
+        // lungo (una chiamata per carta) e non serve a nient'altro del giro. All'avvio recupera le letture
+        // del giorno se il servizio era fermo alle 07:00.
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var spikes = scope.ServiceProvider.GetRequiredService<SpikeWatchService>();
+            await spikes.ReadCardTraderAsync(stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Osservatorio spike: letture Card Trader fallite");
+        }
     }
 
-    private DateTime GetNextRunTime()
+    /// <summary>
+    /// Prossimo giro: l'orario fisso del giorno dopo, o un nuovo tentativo fra <paramref name="retryEvery"/>
+    /// se il listino di oggi manca e il tentativo cade prima di <paramref name="retryUntil"/>.
+    /// </summary>
+    public static (DateTime NextRun, bool IsRetry) NextRun(
+        DateTime now, TimeSpan runTime, bool todayGuideMissing, TimeSpan retryEvery, TimeSpan retryUntil)
     {
-        var configuredTime = _configuration.GetValue<string>("CardmarketImport:RunTime") ?? "07:00";
+        var scheduled = now.Date.Add(runTime);
+        if (scheduled <= now) scheduled = scheduled.AddDays(1);
 
-        if (!TimeSpan.TryParse(configuredTime, out var runTime))
+        var retry = now.Add(retryEvery);
+        if (todayGuideMissing && retryEvery > TimeSpan.Zero
+            && now.TimeOfDay >= runTime && retry <= now.Date.Add(retryUntil) && retry < scheduled)
+            return (retry, true);
+
+        return (scheduled, false);
+    }
+
+    /// <summary>Il listino di oggi non è nello storico (il giorno è quello del listino, non dell'import).</summary>
+    private async Task<bool> IsTodayGuideMissingAsync(CancellationToken cancellationToken)
+    {
+        try
         {
-            _logger.LogWarning("Orario '{Configured}' non valido, uso 07:00", configuredTime);
-            runTime = new TimeSpan(7, 0, 0);
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            return !await db.CardmarketPriceSnapshots.AnyAsync(s => s.Date == today, cancellationToken);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Controllo del listino Cardmarket di oggi fallito: nessun nuovo tentativo");
+            return false;
+        }
+    }
 
-        var next = DateTime.Today.Add(runTime);
-        if (next <= DateTime.Now) next = next.AddDays(1);
+    private TimeSpan Setting(string key, string fallback, TimeSpan fallbackValue)
+    {
+        var configured = _configuration.GetValue<string>($"CardmarketImport:{key}") ?? fallback;
+        if (TimeSpan.TryParse(configured, out var value)) return value;
 
-        return next;
+        _logger.LogWarning("CardmarketImport:{Key} '{Configured}' non valido, uso {Fallback}", key, configured, fallback);
+        return fallbackValue;
     }
 }

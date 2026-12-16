@@ -55,6 +55,12 @@ public class CardmarketPriceImportService
     public static bool IsRunning => Gate.CurrentCount == 0;
 
     /// <summary>
+    /// Listino scaricato dall'ultimo import di questa istanza, con il suo giorno; null se l'import si è
+    /// fermato prima di scaricarlo. Serve all'osservatorio degli spike (feature 008) senza riscaricarlo.
+    /// </summary>
+    public (CardmarketPriceGuideFile Guide, DateOnly Date)? LastPriceGuide { get; private set; }
+
+    /// <summary>
     /// Esegue l'import e ne restituisce l'esito, che resta anche a registro. Gli errori non escono
     /// come eccezioni: finiscono nel registro con esito <see cref="CardmarketImportOutcome.Failed"/>,
     /// così il worker resta in piedi per il giorno dopo.
@@ -153,6 +159,7 @@ public class CardmarketPriceImportService
         // Il giorno è quello del listino nel suo fuso (Cardmarket lo genera di notte, ora italiana),
         // non quello dell'import: un import in ritardo non deve spostare il punto della serie.
         var snapshotDate = DateOnly.FromDateTime(log.SourceCreatedAt.Value.DateTime);
+        LastPriceGuide = (priceGuide, snapshotDate);
 
         if (await _db.CardmarketPriceSnapshots.AnyAsync(s => s.Date == snapshotDate, cancellationToken))
         {

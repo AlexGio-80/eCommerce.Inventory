@@ -36,7 +36,10 @@ public enum CardmarketImportTrigger
 {
     Scheduled = 0,
     Startup = 1,
-    Manual = 2
+    Manual = 2,
+
+    /// <summary>Nuovo tentativo in giornata: alle 07:00 Cardmarket non aveva ancora pubblicato il listino.</summary>
+    Retry = 3
 }
 
 public enum CardmarketImportOutcome
