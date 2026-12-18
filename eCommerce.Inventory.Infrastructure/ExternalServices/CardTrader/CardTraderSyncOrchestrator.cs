@@ -886,15 +886,9 @@ public class CardTraderSyncOrchestrator
                     existingBlueprint.ScryfallId = blueprint.ScryfallId;
                     existingBlueprint.UpdatedAt = DateTime.UtcNow;
 
-                    // Lazy populate Italian name if missing and we have ScryfallId
-                    if (string.IsNullOrWhiteSpace(existingBlueprint.ItalianName) && !string.IsNullOrWhiteSpace(existingBlueprint.ScryfallId))
-                    {
-                        var italianName = await FetchItalianNameFromScryfallAsync(existingBlueprint.ScryfallId, cancellationToken);
-                        if (!string.IsNullOrWhiteSpace(italianName))
-                        {
-                            existingBlueprint.ItalianName = italianName;
-                        }
-                    }
+                    // Il nome italiano si chiede a Scryfall solo per i blueprint nuovi. Richiederlo ogni notte
+                    // per i ~50.000 già presenti senza traduzione (100 ms di pausa ciascuno) portava la
+                    // sincronizzazione a 10 ore; per riempire i mancanti c'è PopulateItalianNamesService.
 
                     _dbContext.Blueprints.Update(existingBlueprint);
                     updated++;

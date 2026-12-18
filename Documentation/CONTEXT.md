@@ -170,7 +170,7 @@
 - **Il JWT dura 7 giorni e non è revocabile.** La chiave di firma non è nei file versionati, e una validazione all'avvio rifiuta il segnaposto o una chiave troppo corta
 - **SQL a mano:** `DATEADD` su una stringa `'AAAA-MM-GG'` dipende dalla lingua del server (12/10 letto come 10/12). Usare `CAST('AAAAMMGG' AS date)`
 - **Repository pubblico:** mai acquisti, prezzi pagati o venditori dell'utente in documentazione, test o migration
-- Il nome italiano dei blueprint si popola lazy da Scryfall durante la sincronizzazione, solo per le carte stampate in italiano
+- Il nome italiano dei blueprint si chiede a Scryfall durante la sincronizzazione solo per i blueprint nuovi (dal 18/12: prima lo richiedeva ogni notte per i ~50.000 senza traduzione e la notturna durava 10 ore); i mancanti si riempiono con `PopulateItalianNamesService`
 - Il file `debug_expansion_{id}.csv` generato da `ExpansionAnalyticsService` non va committato
 - La stima della condizione ("AI Grading") si fa con Claude dalla Fase 2 della feature 006 (`Grading:Provider`, predefinito Claude); non c'è più un grading finto con voti casuali
 
