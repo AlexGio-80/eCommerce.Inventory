@@ -103,6 +103,10 @@ Nessuno in Fase 0. Al massimo un `POST /api/spike-watch/run` per lanciare il gir
    prendono la data del set base; le altre senza data (The List, Mystery Booster) restano fuori.
    Il 15/12, col filtro Modern: 881 segnali, 389 abbinati, 15 carte su 30 con offerte CT, ma 12 posti alle
    Art Series. Dal 15/12 sono escluse le espansioni con "Art Series" nel nome (40 espansioni).
+   Il 16/12: 15 carte su 30 con offerte CT, ma 16 posti a varianti Prerelease e Collectors, che esistono
+   quasi solo foil e quindi non hanno offerte non foil da confrontare. Dal 17/12 sono escluse anche le
+   espansioni il cui nome finisce con "Prerelease", "Collectors" o "Collector". Il 18/12: 140 abbinati,
+   27 carte su 30 con offerte CT, 26 con la seconda offerta CT Zero.
 2. **Letture CT**: per ogni carta osservata, `GetMarketplaceProductsAsync(blueprint)` nei giorni 0, 1, 2,
    3, 5, 7, 10, 14 dal segnale (8 letture invece di 15). A regime circa 100 chiamate al giorno, 5 minuti
    del limite di 20 al minuto, con la stessa coda e la precedenza alla maschera già esistenti.

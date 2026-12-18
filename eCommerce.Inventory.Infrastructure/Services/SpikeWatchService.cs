@@ -25,6 +25,11 @@ public class SpikeWatchService
 
     /// <summary>Espansioni escluse dai segnali (nome che contiene questo testo).</summary>
     private const string ArtSeries = "Art Series";
+    // Varianti Card Trader dei set ("Kaldheim Prerelease", "Ikoria: Lair of Behemoths Collectors"): quasi solo
+    // foil, quindi senza offerte non foil da confrontare.
+    private const string Prerelease = " Prerelease";
+    private const string Collectors = " Collectors";
+    private const string Collector = " Collector";
 
     /// <summary>Errori Card Trader consecutivi dopo cui il giro si ferma (sito giù o in manutenzione).</summary>
     private const int MaxConsecutiveErrors = 5;
@@ -235,7 +240,8 @@ public class SpikeWatchService
     /// Blueprint locale di ogni prodotto Cardmarket richiesto. Se più blueprint puntano allo stesso prodotto
     /// si tiene il più recente. Con <paramref name="minReleaseDate"/> solo le espansioni uscite da quel giorno
     /// (vedi <see cref="ReleaseDates"/>). Fuori le espansioni Art Series: cartoncini da collezione, non carte
-    /// da gioco, che schizzano spesso e prendevano quasi metà dei posti del giorno.
+    /// da gioco, che schizzano spesso e prendevano quasi metà dei posti del giorno. Fuori anche le varianti
+    /// Prerelease e Collectors: quasi solo foil, senza offerte non foil su Card Trader (16 posti su 30 il 16/12).
     /// </summary>
     private async Task<Dictionary<int, int>> BlueprintsByCardmarketIdAsync(
         IReadOnlySet<int> cardmarketIds, DateTime? minReleaseDate, CancellationToken cancellationToken)
@@ -243,6 +249,8 @@ public class SpikeWatchService
         var rows = await _db.Blueprints.AsNoTracking()
             .Where(b => b.CardMarketIds != null && b.CardMarketIds != "" && b.CardMarketIds != "[]")
             .Where(b => !b.Expansion.Name.Contains(ArtSeries))
+            .Where(b => !b.Expansion.Name.EndsWith(Prerelease)
+                && !b.Expansion.Name.EndsWith(Collectors) && !b.Expansion.Name.EndsWith(Collector))
             .Select(b => new { b.Id, b.ExpansionId, b.CardMarketIds })
             .ToListAsync(cancellationToken);
 

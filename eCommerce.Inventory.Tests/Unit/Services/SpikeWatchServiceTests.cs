@@ -188,6 +188,27 @@ public class SpikeWatchServiceTests
         (await db.SpikeWatches.Select(w => w.IdProduct).ToListAsync()).Should().Equal(102);
     }
 
+    [Fact]
+    public async Task RecordFromPriceGuide_skips_prerelease_and_collectors_variants()
+    {
+        await using var db = NewDb();
+        var game = new Game { Id = 1, CardTraderId = 1, Name = "Magic", Code = "mtg" };
+        var prerelease = new Expansion { Id = 1, Name = "Kaldheim Prerelease", Code = "prekhm", Game = game };
+        var collectors = new Expansion { Id = 2, Name = "Ikoria: Lair of Behemoths Collectors", Code = "ciko", Game = game };
+        var collector = new Expansion { Id = 3, Name = "Commander: The Brothers' War Collector", Code = "cbrc", Game = game };
+        var set = new Expansion { Id = 4, Name = "Kaldheim", Code = "khm", Game = game };
+        db.Blueprints.Add(new Blueprint { Id = 1, CardTraderId = 1001, Name = "A", Version = "", Expansion = prerelease, Game = game, CardMarketIds = "[101]" });
+        db.Blueprints.Add(new Blueprint { Id = 2, CardTraderId = 1002, Name = "B", Version = "", Expansion = collectors, Game = game, CardMarketIds = "[102]" });
+        db.Blueprints.Add(new Blueprint { Id = 3, CardTraderId = 1003, Name = "C", Version = "", Expansion = collector, Game = game, CardMarketIds = "[103]" });
+        db.Blueprints.Add(new Blueprint { Id = 4, CardTraderId = 1004, Name = "D", Version = "", Expansion = set, Game = game, CardMarketIds = "[104]" });
+        await db.SaveChangesAsync();
+
+        await Service(db).RecordFromPriceGuideAsync(
+            new[] { Entry(101, 20m, 60m), Entry(102, 20m, 60m), Entry(103, 20m, 60m), Entry(104, 5m, 12m) }, Day);
+
+        (await db.SpikeWatches.Select(w => w.IdProduct).ToListAsync()).Should().Equal(104);
+    }
+
     private static ApplicationDbContext NewDb() =>
         new(new DbContextOptionsBuilder<ApplicationDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
